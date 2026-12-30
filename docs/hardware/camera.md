@@ -51,6 +51,12 @@ Configuration 1
 - [Quick Start + Spec Sheet (PDF)](https://cdn-files.myshopline.com/file/store/1729084058744/TNV30i-Quick-Start-Guide.pdf)
 - [Pixfra Firmware Downloads](https://www.pixfra.com/pips2-0)
 
+## Long-running / idle use
+
+The web app can **turn off thermal capture** from **Settings → Thermal camera**. That releases the UVC device (no 50 Hz stream) so the sensor and USB link idle between monitoring sessions. The choice is stored in `/var/lib/cookie-finder/camera-disabled` (`1` = off, `0` = on). Override the path with `COOKIE_FINDER_CAMERA_DISABLED_FILE`; default off at boot via `COOKIE_FINDER_CAMERA_DEFAULT_DISABLED=1`.
+
+> Software release stops streaming and imaging; the module may still draw a small amount of USB idle current until unplugged.
+
 ## Verifying the Camera on Linux
 
 ```bash

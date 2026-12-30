@@ -30,6 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from jinja2 import Environment, FileSystemLoader
 
+from cookie_finder.camera import capture_control
 from cookie_finder.camera.processor import ThermalProcessor
 from cookie_finder.gimbal.rust_client import RustGimbalClient
 from cookie_finder.bluetooth.controller import BluetoothController
@@ -184,7 +185,7 @@ gimbal_position = {"pan": 0.0, "tilt": 0.0}  # Current gimbal angles
 gimbal_lock = threading.Lock()  # Thread-safe access to gimbal_position
 bt_device_connected = False  # Track if BT device is connected for input
 control_loop = None  # Event loop used for cross-thread WebSocket broadcasts
-_last_camera_broadcast = {"connected": None, "camera_id": None}
+_last_camera_broadcast = {"connected": None, "camera_id": None, "capture_disabled": None}
 _last_cameras_broadcast = None  # (tuple(available), current_id)
 _last_bt_connected_broadcast = None  # hashable snapshot for dedupe
 
@@ -270,10 +271,19 @@ def get_gimbal_status_payload() -> dict:
 
 
 def get_camera_status_payload() -> dict:
+    disabled = capture_control.is_capture_disabled()
+    if disabled:
+        message = "Camera capture disabled (Settings)"
+    elif camera_connected:
+        message = "Camera connected"
+    else:
+        message = "Camera disconnected"
     return {
         "connected": camera_connected,
         "camera_id": camera_id_current,
-        "message": "Camera connected" if camera_connected else "Camera disconnected",
+        "capture_disabled": disabled,
+        "capture_enabled": not disabled,
+        "message": message,
     }
 
 
@@ -330,11 +340,13 @@ def broadcast_camera_status_threadsafe(force: bool = False) -> None:
         not force
         and payload["connected"] == _last_camera_broadcast["connected"]
         and payload["camera_id"] == _last_camera_broadcast["camera_id"]
+        and payload["capture_disabled"] == _last_camera_broadcast["capture_disabled"]
     ):
         return
     _last_camera_broadcast = {
         "connected": payload["connected"],
         "camera_id": payload["camera_id"],
+        "capture_disabled": payload["capture_disabled"],
     }
     broadcast_to_clients_threadsafe({"type": "camera_status", "data": payload})
 
@@ -414,6 +426,8 @@ def broadcast_gimbal_position_threadsafe(pos_data: dict | None = None) -> None:
 
 def try_open_camera(camera_id=0):
     """Try to open camera and verify it actually works."""
+    if capture_control.is_capture_disabled():
+        return None
     try:
         cap = cv2.VideoCapture(camera_id)
         if cap.isOpened():
@@ -432,62 +446,107 @@ def try_open_camera(camera_id=0):
     return None
 
 
-def capture_frames(camera_id=None):
-    """Capture frames from thermal camera with reconnection logic."""
-    global camera_connected, camera_id_current, available_cameras, camera_switch_event, camera_switch_id
-    
-    cap = None
-    prev_frame = None
-    retry_count = 0
-    last_log_retry = 0
-    
-    print(f"Camera thread: Detecting working cameras...")
-    # Quick scan to find working cameras
-    working_cameras = []
+def _scan_working_cameras():
+    working = []
     for test_id in range(5):
         test_cap = try_open_camera(test_id)
         if test_cap is not None:
-            working_cameras.append(test_id)
+            working.append(test_id)
             print(f"  ✓ /dev/video{test_id} is working")
             test_cap.release()
-    
-    available_cameras = working_cameras
-    broadcast_available_cameras_threadsafe(force=True)
+    return working
 
-    if not working_cameras:
-        print(f"  ✗ No working cameras detected")
-        if camera_id is None:
-            print(f"Camera thread started (waiting for any device to appear)")
-        else:
-            print(f"Camera thread started (waiting for device {camera_id})")
-    else:
-        print(f"  ✓ Found working cameras: {working_cameras}")
-        # If the requested camera isn't in the working list, use the first working one
-        if camera_id is None:
-            # Auto-select first working camera
-            camera_id = working_cameras[0]
-            print(f"Auto-selecting first working camera: /dev/video{camera_id}")
-        elif camera_id not in working_cameras:
-            print(f"Requested /dev/video{camera_id} not in working list, using /dev/video{working_cameras[0]}")
-            camera_id = working_cameras[0]
-        print(f"Camera thread started (attempting device {camera_id})")
-    
-    # If no cameras found and none specified, wait for one to appear
-    if camera_id is None and not working_cameras:
-        while camera_id is None:
-            time.sleep(0.5)
-            for test_id in range(5):
-                test_cap = try_open_camera(test_id)
-                if test_cap is not None:
-                    camera_id = test_id
-                    working_cameras.append(test_id)
-                    available_cameras = working_cameras
-                    broadcast_available_cameras_threadsafe(force=True)
-                    print(f"✓ Detected camera at /dev/video{test_id}")
-                    test_cap.release()
-                    break
-    
+
+def _release_capture(cap, *, clear_available: bool = False):
+    """Release UVC handle and update global connection state."""
+    global camera_connected, available_cameras
+
+    if cap is not None:
+        try:
+            cap.release()
+        except Exception:
+            pass
+    camera_connected = False
+    if clear_available:
+        available_cameras = []
+    while not frame_queue.empty():
+        try:
+            frame_queue.get_nowait()
+        except Exception:
+            break
+    broadcast_camera_status_threadsafe(force=True)
+    if clear_available:
+        broadcast_available_cameras_threadsafe(force=True)
+
+
+def capture_frames(camera_id=None):
+    """Capture frames from thermal camera with reconnection logic."""
+    global camera_connected, camera_id_current, available_cameras, camera_switch_event, camera_switch_id
+
+    cap = None
+    prev_frame = None
+    retry_count = 0
+    policy_event = capture_control.policy_changed_event()
+    boot_scan_done = False
+
     while True:
+        if capture_control.is_capture_disabled():
+            if cap is not None or camera_connected or available_cameras:
+                if cap is not None:
+                    print("Thermal capture disabled — releasing camera")
+                _release_capture(cap, clear_available=True)
+                cap = None
+                prev_frame = None
+                retry_count = 0
+                boot_scan_done = False
+            policy_event.wait(timeout=2.0)
+            policy_event.clear()
+            continue
+
+        if not boot_scan_done:
+            print("Camera thread: Detecting working cameras...")
+            working_cameras = _scan_working_cameras()
+            available_cameras = working_cameras
+            broadcast_available_cameras_threadsafe(force=True)
+            boot_scan_done = True
+
+            if not working_cameras:
+                print("  ✗ No working cameras detected")
+                if camera_id is None:
+                    print("Camera thread started (waiting for any device to appear)")
+                else:
+                    print(f"Camera thread started (waiting for device {camera_id})")
+            else:
+                print(f"  ✓ Found working cameras: {working_cameras}")
+                if camera_id is None:
+                    camera_id = working_cameras[0]
+                    print(f"Auto-selecting first working camera: /dev/video{camera_id}")
+                elif camera_id not in working_cameras:
+                    print(
+                        f"Requested /dev/video{camera_id} not in working list, "
+                        f"using /dev/video{working_cameras[0]}"
+                    )
+                    camera_id = working_cameras[0]
+                print(f"Camera thread started (attempting device {camera_id})")
+
+            if camera_id is None and not working_cameras:
+                while camera_id is None and not capture_control.is_capture_disabled():
+                    time.sleep(0.5)
+                    for test_id in range(5):
+                        test_cap = try_open_camera(test_id)
+                        if test_cap is not None:
+                            camera_id = test_id
+                            working_cameras.append(test_id)
+                            available_cameras = working_cameras
+                            broadcast_available_cameras_threadsafe(force=True)
+                            print(f"✓ Detected camera at /dev/video{test_id}")
+                            test_cap.release()
+                            break
+
+        if policy_event.is_set():
+            policy_event.clear()
+            continue
+
         # Check if user requested camera switch
         if camera_switch_event.is_set():
             print(f"Switching cameras: /dev/video{camera_id} → /dev/video{camera_switch_id}")
@@ -561,16 +620,18 @@ def capture_frames(camera_id=None):
             print(f"⚠ Error processing frame: {e}")
             # Keep streaming; motion/snapshot bugs must not tear down the camera.
             time.sleep(0.02)
-    
-    if cap is not None:
-        cap.release()
 
 
 def create_no_camera_image():
     """Create a placeholder image when camera is not connected."""
     img = np.zeros((240, 320, 3), dtype=np.uint8)
-    cv2.putText(img, "Camera Disconnected", (40, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
-    cv2.putText(img, "Press Reconnect Button", (25, 150), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (100, 100, 255), 1)
+    if capture_control.is_capture_disabled():
+        cv2.putText(img, "Camera Disabled", (52, 95), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (120, 120, 255), 2)
+        cv2.putText(img, "Enable in Settings", (45, 140), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (100, 100, 255), 1)
+        cv2.putText(img, "to resume capture", (48, 165), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (100, 100, 255), 1)
+    else:
+        cv2.putText(img, "Camera Disconnected", (40, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+        cv2.putText(img, "Press Reconnect Button", (25, 150), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (100, 100, 255), 1)
     return img
 
 
@@ -798,11 +859,37 @@ def create_app(camera_id=None):
     # Add all the routes
     @app.get("/camera-status")
     def camera_status():
-        return {
-            "connected": camera_connected,
-            "camera_id": camera_id_current,
-            "message": "Camera connected" if camera_connected else "Camera disconnected"
-        }
+        return get_camera_status_payload()
+
+    @app.get("/camera/capture")
+    def camera_capture_status():
+        data = capture_control.status_dict()
+        data.update(get_camera_status_payload())
+        return data
+
+    @app.post("/camera/capture-disabled")
+    async def camera_set_capture_disabled(request: Request):
+        try:
+            payload = await request.json()
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="invalid JSON")
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="body must be a JSON object")
+        disabled = payload.get("disabled")
+        if disabled is None and "capture_disabled" in payload:
+            disabled = payload.get("capture_disabled")
+        if not isinstance(disabled, bool):
+            raise HTTPException(status_code=400, detail="disabled must be a boolean")
+        was_disabled = capture_control.is_capture_disabled()
+        capture_control.set_capture_disabled(disabled)
+        if disabled and not was_disabled:
+            print("Thermal capture disabled via web UI")
+        elif not disabled and was_disabled:
+            print("Thermal capture enabled via web UI")
+        data = get_camera_status_payload()
+        broadcast_camera_status_threadsafe(force=True)
+        broadcast_available_cameras_threadsafe(force=True)
+        return data
 
     @app.get("/gimbal/status")
     def gimbal_status():
@@ -885,6 +972,14 @@ def create_app(camera_id=None):
     def reconnect():
         """Force the capture thread to release and reopen the current camera."""
         global camera_switch_id, camera_switch_event
+        if capture_control.is_capture_disabled():
+            return JSONResponse(
+                {
+                    "status": "error",
+                    "message": "Camera capture is disabled. Turn it on in Settings first.",
+                },
+                status_code=409,
+            )
         print("Manual reconnect requested...")
         camera_switch_id = camera_id_current
         camera_switch_event.set()
@@ -893,6 +988,14 @@ def create_app(camera_id=None):
     @app.post("/switch-camera/{new_camera_id}")
     async def switch_camera(new_camera_id: int):
         global camera_switch_id, camera_switch_event
+        if capture_control.is_capture_disabled():
+            return JSONResponse(
+                {
+                    "status": "error",
+                    "message": "Camera capture is disabled. Turn it on in Settings first.",
+                },
+                status_code=409,
+            )
         if new_camera_id not in available_cameras:
             return {"status": "error", "message": f"Camera /dev/video{new_camera_id} not available"}
         camera_switch_id = new_camera_id

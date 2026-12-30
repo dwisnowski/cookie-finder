@@ -326,6 +326,9 @@ let cloudflareStatus = {
     mode: 'quick',
 };
 let cloudflareToggleBusy = false;
+let cameraCaptureDisabled = false;
+let cameraCaptureToggleBusy = false;
+
 let motionAlertsStatus = {
     armed: false,
     active: false,
@@ -1033,7 +1036,10 @@ function updateStatusBadges() {
     // Update camera badge
     const cameraDot = document.getElementById('badge_camera_dot');
     const cameraText = document.getElementById('badge_camera_text');
-    if (currentCamera !== null && currentCamera !== undefined) {
+    if (cameraCaptureDisabled) {
+        cameraDot.classList.remove('active');
+        cameraText.textContent = 'off';
+    } else if (currentCamera !== null && currentCamera !== undefined) {
         cameraDot.classList.add('active');
         cameraText.textContent = `/dev/video${currentCamera}`;
     } else {
@@ -1839,11 +1845,20 @@ document.addEventListener('keyup', (e) => {
 
 function updateCameraStatus(data) {
     if (!data) return;
+    if (typeof data.capture_disabled === 'boolean') {
+        cameraCaptureDisabled = data.capture_disabled;
+    }
+    updateCameraCaptureSettingsUI();
+    updateStatusBadges();
+
     const indicator = document.getElementById('statusIndicator');
     const message = document.getElementById('statusMessage');
 
     if (indicator && message) {
-        if (data.connected) {
+        if (data.capture_disabled) {
+            indicator.style.background = '#886622';
+            message.textContent = 'Camera capture disabled';
+        } else if (data.connected) {
             indicator.style.background = '#00aa00';
             message.textContent = '✓ Camera Connected';
         } else {
@@ -1851,6 +1866,64 @@ function updateCameraStatus(data) {
             message.textContent = '✗ Camera Disconnected';
         }
     }
+}
+
+function updateCameraCaptureSettingsUI() {
+    const toggle = document.getElementById('toggle_camera_capture');
+    const label = document.getElementById('cameraCaptureToggleLabel');
+    const hint = document.getElementById('cameraCaptureToggleHint');
+    const reconnectBtn = document.getElementById('btn_reconnect_settings');
+    if (!toggle) return;
+
+    const enabled = !cameraCaptureDisabled;
+    toggle.checked = enabled;
+    toggle.disabled = cameraCaptureToggleBusy;
+
+    if (label) {
+        if (cameraCaptureToggleBusy) {
+            label.textContent = enabled ? 'Turning off…' : 'Turning on…';
+        } else if (cameraCaptureDisabled) {
+            label.textContent = 'Camera capture off';
+        } else {
+            label.textContent = 'Camera capture on';
+        }
+    }
+    if (hint) {
+        if (cameraCaptureDisabled) {
+            hint.textContent =
+                'UVC device is released. Enable capture to stream video and run motion alerts.';
+        } else {
+            hint.textContent =
+                'When off, motion alerts cannot see new frames until capture is enabled again.';
+        }
+    }
+    if (reconnectBtn) {
+        reconnectBtn.disabled = cameraCaptureDisabled || cameraCaptureToggleBusy;
+    }
+}
+
+function setCameraCaptureEnabled(enabled) {
+    if (cameraCaptureToggleBusy) return;
+    cameraCaptureToggleBusy = true;
+    updateCameraCaptureSettingsUI();
+    fetch('/camera/capture-disabled', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disabled: !enabled }),
+    })
+        .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+        })
+        .then((data) => updateCameraStatus(data))
+        .catch((e) => {
+            console.error('Camera capture toggle error:', e);
+            updateCameraCaptureSettingsUI();
+        })
+        .finally(() => {
+            cameraCaptureToggleBusy = false;
+            updateCameraCaptureSettingsUI();
+        });
 }
 
 // Settings modal
@@ -2087,6 +2160,7 @@ function openSettings() {
     syncAccentSwatches();
     refreshWifiStatus();
     refreshSoftwareStatus();
+    updateCameraCaptureSettingsUI();
 }
 
 function closeSettings() {
@@ -2265,6 +2339,13 @@ const cloudflareToggle = document.getElementById('toggle_cloudflare_tunnel');
 if (cloudflareToggle) {
     cloudflareToggle.addEventListener('change', () => {
         setCloudflareTunnelEnabled(!!cloudflareToggle.checked);
+    });
+}
+
+const cameraCaptureToggle = document.getElementById('toggle_camera_capture');
+if (cameraCaptureToggle) {
+    cameraCaptureToggle.addEventListener('change', () => {
+        setCameraCaptureEnabled(!!cameraCaptureToggle.checked);
     });
 }
 
@@ -2695,11 +2776,15 @@ function buildBadgeTipContent(kind) {
         const connected = currentCamera !== null && currentCamera !== undefined;
         return {
             title: 'Thermal camera',
-            summary: connected
+            summary: cameraCaptureDisabled
+                ? 'Capture is disabled in Settings — the UVC device is released.'
+                : connected
                 ? `Streaming from <code>/dev/video${currentCamera}</code>.`
                 : 'No camera device is currently connected.',
             body: tipList([
-                connected
+                cameraCaptureDisabled
+                    ? 'Turn capture back on under Settings → Thermal camera to stream and run motion alerts.'
+                    : connected
                     ? 'If the image freezes, unplug/replug USB or use Reconnect in the UI.'
                     : 'Plug in the UVC thermal camera, then wait a few seconds for auto-detect.',
                 'List devices on the Pi: <code>make on-the-pi-find-camera</code>',

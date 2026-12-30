@@ -138,6 +138,24 @@
                 </div>
             </div>
             
+            <!-- Thermal camera capture -->
+            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+                <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Thermal camera</div>
+                <p style="font-size: 10px; color: var(--text-tertiary); margin: 0 0 10px; line-height: 1.4;">
+                    Turn off capture to release the UVC device and stop streaming when the Pi is idle. Reduces sensor wear and USB power draw. Setting persists across restarts.
+                </p>
+                <div class="motor-invert-row" style="margin-bottom: 8px;">
+                    <label class="motor-invert-toggle" for="toggle_camera_capture" style="width: 100%;">
+                        <span class="motor-invert-label" id="cameraCaptureToggleLabel">Camera capture</span>
+                        <input type="checkbox" id="toggle_camera_capture" class="motor-invert-input" aria-label="Thermal camera capture on or off" checked>
+                        <span class="motor-invert-switch" aria-hidden="true"></span>
+                    </label>
+                </div>
+                <div id="cameraCaptureToggleHint" style="font-size: 10px; color: var(--text-tertiary); line-height: 1.4;">
+                    When off, motion alerts cannot see new frames until capture is enabled again.
+                </div>
+            </div>
+
             <!-- Device Controls Section -->
             <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Device Controls</div>
