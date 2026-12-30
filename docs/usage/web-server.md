@@ -18,6 +18,12 @@ Started with `make run` (or `uv run main.py --web`). Serves on **HTTP :80** and 
 | `GET` | `/cloudflare/status` | Quick tunnel `{running, url, mode, unit, …}` (`url` is the live `*.trycloudflare.com` when up) |
 | `POST` | `/cloudflare/start` | Enable + start `cookie-finder-cloudflared.service` (Settings toggle; needs `make init-cloudflare-tunnel` sudoers) |
 | `POST` | `/cloudflare/stop` | Disable + stop quick tunnel (stays off across reboot) |
+| `GET` | `/motion-alerts/status` | Arm state, storage quota usage, Pi disk free space |
+| `POST` | `/motion-alerts/armed` | JSON `{ "armed": true\|false }` |
+| `GET` | `/motion-alerts/snapshots` | List archived motion JPEGs (newest first) |
+| `GET` | `/motion-alerts/snapshots/{name}` | Serve one snapshot image |
+| `DELETE` | `/motion-alerts/snapshots/{name}` | Delete one snapshot |
+| `DELETE` | `/motion-alerts/snapshots` | Clear all snapshots `{ "deleted": N }` |
 | `POST` | `/reconnect` | Trigger camera reconnect |
 | `POST` | `/switch-camera/{id}` | Switch to a different camera device by index |
 | `GET` | `/wifi/status` | Current WiFi mode (`client` / `ap`) + SSID details |
@@ -70,7 +76,9 @@ A persistent WebSocket for real-time bidirectional control. The server pushes st
 
 Client → server Bluetooth actions: `bluetooth_start_scan`, `bluetooth_stop_scan`, `bluetooth_pair`, `bluetooth_connect`, `bluetooth_disconnect`, `bluetooth_remove` (each with `address` where applicable).
 
-HTTP `GET /camera-status`, `/available-cameras`, `/bluetooth/connected`, `/gimbal/status`, `/cloudflare/status`, and `/wifi/status` remain available for debugging. The UI polls `/wifi/status`, `/gimbal/status`, and `/cloudflare/status` every few seconds.
+HTTP `GET /camera-status`, `/available-cameras`, `/bluetooth/connected`, `/gimbal/status`, `/cloudflare/status`, `/motion-alerts/status`, and `/wifi/status` remain available for debugging. The UI polls `/wifi/status`, `/gimbal/status`, `/cloudflare/status`, and `/motion-alerts/status` every few seconds.
+
+WebSocket action `set_motion_alerts_armed` with `{ "armed": boolean }` broadcasts `motion_alerts_status` to all clients.
 
 ### Toggle a mode
 

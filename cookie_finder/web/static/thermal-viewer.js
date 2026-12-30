@@ -174,6 +174,19 @@ let cloudflareStatus = {
     mode: 'quick',
 };
 let cloudflareToggleBusy = false;
+let motionAlertsStatus = {
+    armed: false,
+    active: false,
+    configured: false,
+    cooldown_sec: 30,
+    click_url: '',
+    last_notify_error: null,
+    storage: {},
+};
+let motionAlertsToggleBusy = false;
+let motionSnapshotsList = [];
+let motionLightboxName = null;
+let motionSnapshotsPollTimer = null;
 let bluetoothConnectedDevices = [];
 
 function isMobilePortrait() {
@@ -747,6 +760,8 @@ function connectWebSocket() {
             applyWifiStatus(msg.data);
         } else if (msg.type === 'cloudflare_status') {
             applyCloudflareStatus(msg.data);
+        } else if (msg.type === 'motion_alerts_status') {
+            applyMotionAlertsStatus(msg.data);
         }
     };
 
@@ -868,6 +883,7 @@ function updateStatusBadges() {
     }
 
     updateWifiBadge();
+    updateMotionAlertsBadge();
 
     const fpsDot = document.getElementById('badge_fps_dot');
     const fpsText = document.getElementById('badge_fps_text');
@@ -981,6 +997,228 @@ function refreshCloudflareStatus() {
             binary: false,
             controllable: false,
         }));
+}
+
+function formatBytes(n) {
+    const num = Number(n);
+    if (!Number.isFinite(num) || num < 0) return '—';
+    if (num < 1024) return `${num} B`;
+    if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+    if (num < 1024 * 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(num / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function updateMotionAlertsBadge() {
+    const badge = document.getElementById('badge_motion_alerts');
+    const dot = document.getElementById('badge_motion_alerts_dot');
+    const text = document.getElementById('badge_motion_alerts_text');
+    if (!badge || !dot || !text) return;
+
+    badge.classList.remove('badge-motion-armed', 'badge-motion-off', 'badge-motion-setup');
+    if (!motionAlertsStatus.configured) {
+        badge.classList.add('badge-motion-setup');
+        dot.classList.remove('active');
+        text.textContent = 'Alerts setup';
+        return;
+    }
+    if (motionAlertsStatus.armed) {
+        badge.classList.add('badge-motion-armed');
+        dot.classList.add('active');
+        text.textContent = motionAlertsStatus.active ? 'Alerts armed' : 'Alerts armed';
+    } else {
+        badge.classList.add('badge-motion-off');
+        dot.classList.remove('active');
+        text.textContent = 'Alerts off';
+    }
+}
+
+function updateMotionAlertsToggle() {
+    const toggle = document.getElementById('toggle_motion_alerts');
+    const label = document.getElementById('motionAlertsToggleLabel');
+    const hint = document.getElementById('motionAlertsToggleHint');
+    if (!toggle) return;
+
+    toggle.checked = !!motionAlertsStatus.armed;
+    toggle.disabled = motionAlertsToggleBusy || !motionAlertsStatus.configured;
+
+    if (label) {
+        if (motionAlertsToggleBusy) {
+            label.textContent = motionAlertsStatus.armed ? 'Disarming…' : 'Arming…';
+        } else if (!motionAlertsStatus.configured) {
+            label.textContent = 'Not configured';
+        } else if (motionAlertsStatus.armed) {
+            label.textContent = 'Armed';
+        } else {
+            label.textContent = 'Disarmed';
+        }
+    }
+    if (hint) {
+        if (!motionAlertsStatus.configured) {
+            hint.textContent = 'Set COOKIE_FINDER_MOTION_ALERT_WEBHOOK and COOKIE_FINDER_MOTION_ALERT_SECRET in /etc/cookie-finder/web.env and restart the web service.';
+        } else if (motionAlertsStatus.last_notify_error) {
+            hint.textContent = `Last notify error: ${motionAlertsStatus.last_notify_error}`;
+        } else {
+            hint.textContent = `Push debounce: ${motionAlertsStatus.cooldown_sec || 30}s. iPhone opens ${motionAlertsStatus.click_url || 'the gallery'} from the notification.`;
+        }
+    }
+    updateMotionAlertsStorageLines();
+}
+
+function updateMotionAlertsStorageLines() {
+    const line = document.getElementById('motionAlertsStorageLine');
+    const disk = document.getElementById('motionAlertsDiskLine');
+    const storage = motionAlertsStatus.storage || {};
+    if (line) {
+        const used = storage.snapshots_bytes_used ?? 0;
+        const quota = storage.snapshots_bytes_quota ?? 0;
+        const count = storage.snapshots_file_count ?? 0;
+        line.textContent = `Local snapshots: ${formatBytes(used)} / ${formatBytes(quota)} · ${count} file(s)`;
+    }
+    if (disk) {
+        const free = storage.disk_free_bytes ?? 0;
+        const total = storage.disk_total_bytes ?? 0;
+        disk.textContent = `Pi storage: ${formatBytes(free)} free · ${formatBytes(total)} total`;
+    }
+}
+
+function applyMotionAlertsStatus(data) {
+    motionAlertsStatus = Object.assign({}, motionAlertsStatus, data || {});
+    if (data && data.storage) {
+        motionAlertsStatus.storage = Object.assign({}, data.storage);
+    }
+    updateMotionAlertsBadge();
+    updateMotionAlertsToggle();
+}
+
+function refreshMotionAlertsStatus() {
+    fetch('/motion-alerts/status')
+        .then((r) => r.json())
+        .then(applyMotionAlertsStatus)
+        .catch(() => applyMotionAlertsStatus({ configured: false, armed: false }));
+}
+
+async function setMotionAlertsArmed(wantOn) {
+    if (motionAlertsToggleBusy || !motionAlertsStatus.configured) return;
+    motionAlertsToggleBusy = true;
+    updateMotionAlertsToggle();
+    try {
+        const resp = await fetch('/motion-alerts/armed', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ armed: !!wantOn }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+            throw new Error(data.detail || data.message || `HTTP ${resp.status}`);
+        }
+        applyMotionAlertsStatus(data);
+    } catch (e) {
+        alert(e.message || String(e));
+        refreshMotionAlertsStatus();
+    } finally {
+        motionAlertsToggleBusy = false;
+        updateMotionAlertsToggle();
+    }
+}
+
+const motionSnapshotsOverlay = document.getElementById('motionSnapshotsOverlay');
+const motionSnapshotLightbox = document.getElementById('motionSnapshotLightbox');
+
+function openMotionSnapshotsModal() {
+    if (motionSnapshotsOverlay) motionSnapshotsOverlay.classList.add('active');
+    refreshMotionSnapshotsGallery();
+    if (motionSnapshotsPollTimer) clearInterval(motionSnapshotsPollTimer);
+    motionSnapshotsPollTimer = setInterval(refreshMotionSnapshotsGallery, 5000);
+}
+
+function closeMotionSnapshotsModal() {
+    if (motionSnapshotsOverlay) motionSnapshotsOverlay.classList.remove('active');
+    if (motionSnapshotsPollTimer) {
+        clearInterval(motionSnapshotsPollTimer);
+        motionSnapshotsPollTimer = null;
+    }
+    closeMotionLightbox();
+}
+
+async function refreshMotionSnapshotsGallery() {
+    const grid = document.getElementById('motionSnapshotsGrid');
+    const empty = document.getElementById('motionSnapshotsEmpty');
+    if (!grid) return;
+    try {
+        const resp = await fetch('/motion-alerts/snapshots');
+        const list = await resp.json();
+        motionSnapshotsList = Array.isArray(list) ? list : [];
+    } catch {
+        motionSnapshotsList = [];
+    }
+    grid.innerHTML = '';
+    if (empty) empty.hidden = motionSnapshotsList.length > 0;
+    motionSnapshotsList.forEach((item) => {
+        const tile = document.createElement('div');
+        tile.className = 'motion-snapshot-tile';
+        const img = document.createElement('img');
+        img.src = item.url;
+        img.alt = item.name || 'snapshot';
+        img.loading = 'lazy';
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'motion-snapshot-delete';
+        del.setAttribute('aria-label', 'Delete snapshot');
+        del.textContent = '×';
+        del.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteMotionSnapshot(item.name);
+        });
+        tile.addEventListener('click', () => openMotionLightbox(item));
+        tile.appendChild(img);
+        tile.appendChild(del);
+        grid.appendChild(tile);
+    });
+    refreshMotionAlertsStatus();
+}
+
+async function deleteMotionSnapshot(name) {
+    if (!name || !confirm(`Delete snapshot ${name}?`)) return;
+    try {
+        const resp = await fetch(`/motion-alerts/snapshots/${encodeURIComponent(name)}`, {
+            method: 'DELETE',
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (motionLightboxName === name) closeMotionLightbox();
+        await refreshMotionSnapshotsGallery();
+    } catch (e) {
+        alert(e.message || String(e));
+    }
+}
+
+async function clearAllMotionSnapshots() {
+    const n = motionSnapshotsList.length;
+    if (!n) return;
+    if (!confirm(`Delete all ${n} motion snapshots? This cannot be undone.`)) return;
+    try {
+        const resp = await fetch('/motion-alerts/snapshots', { method: 'DELETE' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        closeMotionLightbox();
+        await refreshMotionSnapshotsGallery();
+    } catch (e) {
+        alert(e.message || String(e));
+    }
+}
+
+function openMotionLightbox(item) {
+    motionLightboxName = item.name;
+    const img = document.getElementById('motionLightboxImg');
+    const meta = document.getElementById('motionLightboxMeta');
+    if (img) img.src = item.url;
+    if (meta) {
+        meta.textContent = `${item.name} · ${formatBytes(item.size_bytes)} · ${item.mtime_iso || ''}`;
+    }
+    if (motionSnapshotLightbox) motionSnapshotLightbox.classList.add('active');
+}
+
+function closeMotionLightbox() {
+    motionLightboxName = null;
+    if (motionSnapshotLightbox) motionSnapshotLightbox.classList.remove('active');
 }
 
 async function setCloudflareTunnelEnabled(wantOn) {
@@ -1826,6 +2064,47 @@ if (cloudflareToggle) {
     });
 }
 
+const motionAlertsToggle = document.getElementById('toggle_motion_alerts');
+if (motionAlertsToggle) {
+    motionAlertsToggle.addEventListener('change', () => {
+        setMotionAlertsArmed(!!motionAlertsToggle.checked);
+    });
+}
+const btnViewMotionSnapshots = document.getElementById('btn_view_motion_snapshots');
+if (btnViewMotionSnapshots) {
+    btnViewMotionSnapshots.addEventListener('click', openMotionSnapshotsModal);
+}
+const closeMotionSnapshotsBtn = document.getElementById('closeMotionSnapshotsBtn');
+if (closeMotionSnapshotsBtn) {
+    closeMotionSnapshotsBtn.addEventListener('click', closeMotionSnapshotsModal);
+}
+if (motionSnapshotsOverlay) {
+    motionSnapshotsOverlay.addEventListener('click', (e) => {
+        if (e.target === motionSnapshotsOverlay) closeMotionSnapshotsModal();
+    });
+}
+const btnMotionSnapshotsRefresh = document.getElementById('btn_motion_snapshots_refresh');
+if (btnMotionSnapshotsRefresh) {
+    btnMotionSnapshotsRefresh.addEventListener('click', refreshMotionSnapshotsGallery);
+}
+const btnMotionSnapshotsClear = document.getElementById('btn_motion_snapshots_clear');
+if (btnMotionSnapshotsClear) {
+    btnMotionSnapshotsClear.addEventListener('click', clearAllMotionSnapshots);
+}
+const closeMotionLightboxBtn = document.getElementById('closeMotionLightboxBtn');
+if (closeMotionLightboxBtn) closeMotionLightboxBtn.addEventListener('click', closeMotionLightbox);
+if (motionSnapshotLightbox) {
+    motionSnapshotLightbox.addEventListener('click', (e) => {
+        if (e.target === motionSnapshotLightbox) closeMotionLightbox();
+    });
+}
+const btnMotionLightboxDelete = document.getElementById('btn_motion_lightbox_delete');
+if (btnMotionLightboxDelete) {
+    btnMotionLightboxDelete.addEventListener('click', () => {
+        if (motionLightboxName) deleteMotionSnapshot(motionLightboxName);
+    });
+}
+
 const wifiConfirmOverlay = document.getElementById('wifiConfirmOverlay');
 const closeWifiConfirmBtn = document.getElementById('closeWifiConfirmBtn');
 const wifiCancelBtn = document.getElementById('btn_wifi_cancel');
@@ -1847,6 +2126,18 @@ setInterval(refreshRustStatus, 5000);
 
 refreshCloudflareStatus();
 setInterval(refreshCloudflareStatus, 5000);
+
+refreshMotionAlertsStatus();
+setInterval(refreshMotionAlertsStatus, 5000);
+
+try {
+    const motionViewParam = new URLSearchParams(window.location.search).get('view');
+    if (motionViewParam === 'motion-snapshots') {
+        openMotionSnapshotsModal();
+    }
+} catch (_) {
+    /* ignore */
+}
 
 // Help modal
 const helpOverlay = document.getElementById('helpOverlay');
@@ -2259,6 +2550,25 @@ function buildBadgeTipContent(kind) {
                 'Rust daemon must be running for Pi pad → motors: <code>make on-the-pi-rust-daemon</code>',
                 '<strong>Browser pad:</strong> pair/plug into the laptop/phone viewing this page; axes map in Settings.',
                 'These two paths are independent — a pad on your laptop will not appear in the Pi Bluetooth list.',
+            ]),
+        };
+    }
+
+    if (kind === 'motion_alerts') {
+        const armed = motionAlertsStatus.armed;
+        const configured = motionAlertsStatus.configured;
+        return {
+            title: 'Motion alerts',
+            summary: !configured
+                ? 'Push + local snapshots are not configured on the Pi yet.'
+                : armed
+                    ? 'Alerts are <strong>armed</strong> — small movement triggers saves and iPhone push (30s debounce).'
+                    : 'Alerts are <strong>disarmed</strong>.',
+            body: tipList([
+                'Independent of <strong>M</strong> (on-screen motion boxes). Uses background frame differencing for mouse-sized movement.',
+                'While motion continues, JPEGs save locally every 5s (rolling MB quota).',
+                'Configure <code>/etc/cookie-finder/web.env</code> and deploy the Cloudflare motion-notify Worker.',
+                'Open gallery: Settings → View motion snapshots, or use the push notification link on LAN.',
             ]),
         };
     }

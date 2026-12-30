@@ -97,6 +97,27 @@
                 </div>
             </div>
 
+            <!-- Motion alerts -->
+            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+                <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Motion alerts</div>
+                <p style="font-size: 10px; color: var(--text-tertiary); margin: 0 0 10px; line-height: 1.4;">
+                    iPhone push on small movement (independent of M mode). Saves local snapshots while motion continues.
+                </p>
+                <div class="motor-invert-row" style="margin-bottom: 8px;">
+                    <label class="motor-invert-toggle" for="toggle_motion_alerts" style="width: 100%;">
+                        <span class="motor-invert-label" id="motionAlertsToggleLabel">Motion alerts</span>
+                        <input type="checkbox" id="toggle_motion_alerts" class="motor-invert-input" aria-label="Motion alerts armed or disarmed">
+                        <span class="motor-invert-switch" aria-hidden="true"></span>
+                    </label>
+                </div>
+                <div id="motionAlertsStorageLine" class="software-status-line" style="font-size: 11px;">Local snapshots: —</div>
+                <div id="motionAlertsDiskLine" class="software-status-meta" style="font-size: 10px;">Pi storage: —</div>
+                <div id="motionAlertsToggleHint" style="font-size: 10px; color: var(--text-tertiary); line-height: 1.4; margin-bottom: 8px;">
+                    Configure webhook in <code>/etc/cookie-finder/web.env</code>.
+                </div>
+                <button class="btn" id="btn_view_motion_snapshots" type="button" style="font-size: 11px; width: 100%;">View motion snapshots</button>
+            </div>
+
             <!-- Software Update Section -->
             <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Software</div>

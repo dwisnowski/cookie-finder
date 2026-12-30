@@ -12,7 +12,23 @@ Flash the latest Bookworm image for the Orange Pi Zero 2W to a microSD card.
 
 ---
 
-## 2. First Boot — Update and Install Tools
+## 2. System clock (no battery-backed RTC)
+
+The Zero 2W often boots with a wrong time (RTC stuck at 1970; `systemd-timesyncd` may show **Packet count: 0**). That breaks TLS (`uv sync`), Make “file in the future” warnings, and NTP.
+
+**One-time on the Pi** (asks for sudo password once):
+
+```bash
+cd ~/cookie-finder
+make on-the-pi-init-web-sudoers   # re-run once if you already did it before the clock rule existed
+make on-the-pi-fix-clock          # install chrony + sync (passwordless sudo for script after init)
+```
+
+After a successful sync, prefer **clean shutdown** (`sudo shutdown -h now`) so `fake-hwclock` saves time for the next boot. Re-run `make on-the-pi-fix-clock` anytime after long power-off.
+
+---
+
+## 3. First Boot — Update and Install Tools
 
 ```bash
 sudo apt update && sudo apt upgrade -y
@@ -29,7 +45,7 @@ sudo apt install -y xserver-xorg xinit x11-xserver-utils libxcb-xinerama0 libx11
 
 ---
 
-## 3. Disable WiFi Power Saving
+## 4. Disable WiFi Power Saving
 
 ```bash
 /usr/sbin/iw dev wlan0 set power_save off
@@ -38,7 +54,7 @@ echo '/usr/sbin/iw dev wlan0 set power_save off' | sudo tee -a /etc/rc.local
 
 ---
 
-## 4. Configure WiFi (NetworkManager only)
+## 5. Configure WiFi (NetworkManager only)
 
 Cookie Finder (`scripts/wifi-mode.sh`, `cookie-finder-wifi`) expects **NetworkManager** to own `wlan0`. Do **not** also manage Wi‑Fi via Armbian netplan / `systemd-networkd` — that fight leaves `nmcli` showing `wlan0:unavailable`.
 
@@ -102,7 +118,7 @@ Ethernet still works when plugged in; only the boot-time wait is removed.
 
 ---
 
-## 5. Enable WiFi Access Point Mode (optional)
+## 6. Enable WiFi Access Point Mode (optional)
 
 When home/office WiFi is unavailable, the Orange Pi can host its own network named **`cookie-finder`**.
 
@@ -136,7 +152,7 @@ The home-screen badge shows **Client · …** or **AP · cookie-finder**.
 
 ---
 
-## 6. Install uv (Python Environment Manager)
+## 7. Install uv (Python Environment Manager)
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -146,7 +162,7 @@ source $HOME/.local/bin/env
 
 ---
 
-## 7. Configure SSH Key
+## 8. Configure SSH Key
 
 ```bash
 ssh-keygen -t ed25519 -C "your@email.com"
@@ -157,7 +173,7 @@ Add the public key to your GitHub account if you plan to clone via SSH.
 
 ---
 
-## 8. Reboot
+## 9. Reboot
 
 ```bash
 sudo reboot
@@ -165,7 +181,7 @@ sudo reboot
 
 ---
 
-## 9. Clone and Install
+## 10. Clone and Install
 
 ```bash
 git clone git@github.com:dwisnowski/cookie-finder.git
@@ -195,7 +211,7 @@ Keep the Pi on client WiFi with internet (home WiFi or phone hotspot). SoftAP al
 
 ---
 
-## 10. Run
+## 11. Run
 
 ```bash
 make run

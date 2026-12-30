@@ -35,6 +35,8 @@ TAR_EXCLUDES = {
     "__pycache__",
     "cookie_finder_rust/target",
     ".serial.env",
+    ".wifi.env",
+    ".env",
     ".DS_Store",
     "thermal_capture.tiff",
 }

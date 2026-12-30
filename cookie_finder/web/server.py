@@ -19,7 +19,13 @@ os.environ['OPENCV_LOG_LEVEL'] = 'OFF'
 cv2.setLogLevel(0)
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
-from fastapi.responses import RedirectResponse, StreamingResponse, FileResponse, HTMLResponse
+from fastapi.responses import (
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+    FileResponse,
+    HTMLResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from jinja2 import Environment, FileSystemLoader
@@ -30,6 +36,13 @@ from cookie_finder.bluetooth.controller import BluetoothController
 from cookie_finder.wifi import AP_GATEWAY, get_switch_instructions, get_wifi_status, set_wifi_mode
 from cookie_finder.poweroff import request_poweroff
 from cookie_finder import cloudflare_tunnel, software_update
+from cookie_finder.notifications import motion_alerts
+from cookie_finder.notifications.motion_snapshot_archive import (
+    clear_all_snapshots,
+    delete_snapshot,
+    list_snapshots,
+    validate_snapshot_name,
+)
 
 MDNS_HOST = "cookie-finder.local"
 
@@ -336,6 +349,16 @@ def broadcast_available_cameras_threadsafe(force: bool = False) -> None:
     broadcast_to_clients_threadsafe({"type": "available_cameras", "data": payload})
 
 
+def broadcast_motion_alerts_status_threadsafe() -> None:
+    broadcast_to_clients_threadsafe(
+        {"type": "motion_alerts_status", "data": motion_alerts.status_dict()}
+    )
+
+
+def get_motion_alerts_status_payload() -> dict:
+    return motion_alerts.status_dict()
+
+
 def broadcast_bluetooth_connected_threadsafe(force: bool = False) -> None:
     global _last_bt_connected_broadcast
     payload = get_bluetooth_connected_payload()
@@ -519,6 +542,7 @@ def capture_frames(camera_id=None):
                 time.sleep(0.5)
                 continue
             
+            motion_alerts.on_camera_frame(frame, prev_frame)
             processed_frame, _, _ = processor.process_frame(frame, prev_frame)
             prev_frame = frame.copy()
             
@@ -668,6 +692,7 @@ def create_app(camera_id=None):
         print(f"Initializing processor...")
         control_loop = asyncio.get_running_loop()
         processor = ThermalProcessor()
+        motion_alerts.init()
         
         # Gimbal requires the Rust cookie-finder-ctl daemon (Unix socket IPC).
         try:
@@ -800,6 +825,57 @@ def create_app(camera_id=None):
         if result.get("status") != "ok":
             return JSONResponse(result, status_code=500)
         return result
+
+    @app.get("/motion-alerts/status")
+    def motion_alerts_status():
+        return get_motion_alerts_status_payload()
+
+    @app.post("/motion-alerts/armed")
+    async def motion_alerts_set_armed(request: Request):
+        try:
+            payload = await request.json()
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="invalid JSON")
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="body must be a JSON object")
+        armed = payload.get("armed")
+        if not isinstance(armed, bool):
+            raise HTTPException(status_code=400, detail="armed must be a boolean")
+        motion_alerts.set_armed(armed)
+        data = get_motion_alerts_status_payload()
+        broadcast_motion_alerts_status_threadsafe()
+        return data
+
+    @app.get("/motion-alerts/snapshots")
+    def motion_alerts_list_snapshots():
+        return list_snapshots()
+
+    @app.get("/motion-alerts/snapshots/{name}")
+    def motion_alerts_get_snapshot(name: str):
+        try:
+            path = validate_snapshot_name(name)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid snapshot name")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.delete("/motion-alerts/snapshots/{name}")
+    def motion_alerts_delete_snapshot(name: str):
+        try:
+            ok = delete_snapshot(name)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid snapshot name")
+        if not ok:
+            raise HTTPException(status_code=404, detail="not found")
+        broadcast_motion_alerts_status_threadsafe()
+        return {"status": "ok", "name": name}
+
+    @app.delete("/motion-alerts/snapshots")
+    def motion_alerts_clear_snapshots():
+        deleted = clear_all_snapshots()
+        broadcast_motion_alerts_status_threadsafe()
+        return {"deleted": deleted}
 
     @app.post("/reconnect")
     def reconnect():
@@ -1139,6 +1215,10 @@ def create_app(camera_id=None):
                 "type": "cloudflare_status",
                 "data": get_cloudflare_tunnel_status_payload(),
             })
+            await websocket.send_json({
+                "type": "motion_alerts_status",
+                "data": get_motion_alerts_status_payload(),
+            })
 
             while True:
                 data = await websocket.receive_text()
@@ -1433,6 +1513,25 @@ def create_app(camera_id=None):
 
                 elif action == "get_state":
                     await websocket.send_json({"type": "state", "data": processor.get_state()})
+
+                elif action == "set_motion_alerts_armed":
+                    armed = command.get("armed")
+                    if not isinstance(armed, bool):
+                        await websocket.send_json({
+                            "type": "error",
+                            "message": "armed must be a boolean",
+                        })
+                        continue
+                    motion_alerts.set_armed(armed)
+                    status = get_motion_alerts_status_payload()
+                    for client in active_clients:
+                        try:
+                            await client.send_json({
+                                "type": "motion_alerts_status",
+                                "data": status,
+                            })
+                        except Exception:
+                            pass
         
         except WebSocketDisconnect:
             active_clients.discard(websocket)

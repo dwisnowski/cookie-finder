@@ -32,9 +32,29 @@ That installs `cookie-finder-web.service`, enables it on boot, and starts it on 
 ```bash
 make on-the-pi-web-daemon-status
 make on-the-pi-web-daemon-stop
+make on-the-pi-web-daemon-restart    # after one-time sudoers setup below
 make on-the-pi-web-url               # print IP(s) + URL (+ QR in terminal)
 sudo journalctl -u cookie-finder-web -f
 ```
+
+### Passwordless web restart (deploy from Mac)
+
+systemd still runs as root, but you can allow the `cookie` user to **restart only** `cookie-finder-web.service` without typing a password (same idea as the Cloudflare tunnel sudoers):
+
+```bash
+# Once on the Pi (asks for sudo password this one time):
+make on-the-pi-init-web-sudoers
+```
+
+`make on-the-pi-web-daemon` installs the same sudoers file automatically. After that:
+
+```bash
+make on-the-pi-web-daemon-restart
+# From Mac after rsync:
+ssh cookie 'cd ~/cookie-finder && make on-the-pi-web-daemon-restart'
+```
+
+Rules live in `/etc/sudoers.d/cookie-finder-web` (restart/start/stop/status, `daemon-reload`, and updating the unit file path only).
 
 Override bind address/ports when installing:
 

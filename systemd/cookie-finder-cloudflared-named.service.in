@@ -1,0 +1,23 @@
+[Unit]
+Description=Cookie Finder Cloudflare named tunnel (Zero Trust token)
+Documentation=file://@REPO_ROOT@/docs/setup/orange-pi.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Hostname + origin are managed in the Cloudflare dashboard (remotely-managed tunnel).
+# TUNNEL_TOKEN lives in a root-only file so it never appears in this world-readable unit.
+EnvironmentFile=@TOKEN_FILE@
+# Same metrics port as the quick tunnel so the web UI can discover the public hostname.
+ExecStart=@CLOUDFLARED@ tunnel --no-autoupdate --metrics 127.0.0.1:@METRICS_PORT@ run
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=45
+
+# Soft stop, then hard kill if needed
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

@@ -44,11 +44,21 @@ WIFI_SYSTEMD_UNIT    := /etc/systemd/system/cookie-finder-wifi.service
 WIFI_PYTHON     ?= $(CURDIR)/.venv/bin/python
 WEB_SYSTEMD_UNIT_IN := systemd/cookie-finder-web.service.in
 WEB_SYSTEMD_UNIT    := /etc/systemd/system/cookie-finder-web.service
+WEB_UNIT_NAME       := cookie-finder-web.service
+WEB_SUDOERS         := /etc/sudoers.d/cookie-finder-web
+WEB_OWNER           := $(USER)
+CLOCK_FIX_SCRIPT_SRC := $(CURDIR)/scripts/fix-pi-clock.sh
+CLOCK_FIX_SCRIPT_REPO := $(HOME)/cookie-finder/scripts/fix-pi-clock.sh
+CLOUDFLARE_INSTALL_SCRIPT_SRC := $(CURDIR)/scripts/install-cloudflare-env-on-pi.sh
+CLOUDFLARE_INSTALL_SCRIPT_REPO := $(HOME)/cookie-finder/scripts/install-cloudflare-env-on-pi.sh
+CLOUDFLARE_SYNC_FILE := data/cloudflare-sync.env
 WEB_PYTHON      ?= $(CURDIR)/.venv/bin/python
 WEB_HOST        ?= 0.0.0.0
 WEB_PORT        ?= 80
 WEB_HTTPS_PORT  ?= 443
 TLS_DIR         ?= /var/lib/cookie-finder/tls
+MOTION_SNAPSHOT_DIR ?= /var/lib/cookie-finder/motion-snapshots
+WEB_ENV_FILE    ?= /etc/cookie-finder/web.env
 MDNS_HOSTNAME   ?= cookie-finder
 AVAHI_SERVICE_IN := systemd/cookie-finder.avahi.service
 AVAHI_SERVICE    := /etc/avahi/services/cookie-finder.service
@@ -64,6 +74,8 @@ SOFTWARE_UPDATE_HOME := $(HOME)
 CLOUDFLARE_SUDOERS := /etc/sudoers.d/cookie-finder-cloudflare
 CLOUDFLARE_UNIT := cookie-finder-cloudflared.service
 CLOUDFLARE_UNIT_IN := $(CURDIR)/systemd/cookie-finder-cloudflared.service.in
+CLOUDFLARE_NAMED_UNIT_IN := $(CURDIR)/systemd/cookie-finder-cloudflared-named.service.in
+CLOUDFLARE_TOKEN_FILE := /etc/cloudflared/cookie-finder.env
 CLOUDFLARE_UNIT_DST := /etc/systemd/system/$(CLOUDFLARE_UNIT)
 CLOUDFLARE_LEGACY_UNIT := cloudflared.service
 CLOUDFLARE_METRICS_PORT := 20241
@@ -157,8 +169,9 @@ _init-wifi:
 	@echo "Triple-click the button, or Settings → Shut down, to power off."
 	@echo "Button service: sudo systemctl status cookie-finder-wifi"
 
-# Install cloudflared + Cookie Finder *quick* tunnel systemd service
-# (free *.trycloudflare.com hostname — no Cloudflare account or domain).
+# Install cloudflared + Cookie Finder tunnel systemd service.
+# With CLOUDFLARE_TUNNEL_TOKEN in .env: named tunnel (fixed hostname from the dashboard).
+# Without it: *quick* tunnel (free *.trycloudflare.com hostname — no account or domain).
 _init-cloudflare-tunnel:
 	@test "$$(id -u)" != 0 || { \
 		echo "error: do not run this target as root / with sudo."; \
@@ -179,13 +192,23 @@ _init-cloudflare-tunnel:
 		sudo cloudflared service uninstall >/dev/null 2>&1 || true; \
 	fi
 	@CLOUDFLARED_BIN=$$(command -v cloudflared || echo /usr/bin/cloudflared); \
-	echo "Installing quick-tunnel unit $(CLOUDFLARE_UNIT)..."; \
+	if [ -n "$(CLOUDFLARE_TUNNEL_TOKEN)" ]; then \
+		echo "Installing named-tunnel unit $(CLOUDFLARE_UNIT) (token → $(CLOUDFLARE_TOKEN_FILE))..."; \
+		sudo install -d -m 700 /etc/cloudflared; \
+		printf 'TUNNEL_TOKEN=%s\n' "$(CLOUDFLARE_TUNNEL_TOKEN)" | sudo tee $(CLOUDFLARE_TOKEN_FILE) >/dev/null; \
+		sudo chmod 600 $(CLOUDFLARE_TOKEN_FILE); \
+		UNIT_IN=$(CLOUDFLARE_NAMED_UNIT_IN); \
+	else \
+		echo "Installing quick-tunnel unit $(CLOUDFLARE_UNIT)..."; \
+		UNIT_IN=$(CLOUDFLARE_UNIT_IN); \
+	fi; \
 	sed \
 		-e 's|@REPO_ROOT@|$(CURDIR)|g' \
 		-e "s|@CLOUDFLARED@|$$CLOUDFLARED_BIN|g" \
 		-e 's|@METRICS_PORT@|$(CLOUDFLARE_METRICS_PORT)|g' \
 		-e 's|@WEB_PORT@|$(WEB_PORT)|g' \
-		$(CLOUDFLARE_UNIT_IN) | sudo tee $(CLOUDFLARE_UNIT_DST) >/dev/null
+		-e 's|@TOKEN_FILE@|$(CLOUDFLARE_TOKEN_FILE)|g' \
+		$$UNIT_IN | sudo tee $(CLOUDFLARE_UNIT_DST) >/dev/null
 	sudo systemctl daemon-reload
 	sudo systemctl enable --now $(CLOUDFLARE_UNIT)
 	@SYSTEMCTL_BIN=$$(command -v systemctl); \
@@ -201,7 +224,11 @@ _init-cloudflare-tunnel:
 		| sudo tee "$(CLOUDFLARE_SUDOERS)" >/dev/null; \
 	sudo chmod 440 "$(CLOUDFLARE_SUDOERS)"; \
 	sudo visudo -cf "$(CLOUDFLARE_SUDOERS)"
-	@echo "Cloudflare quick tunnel installed (free *.trycloudflare.com — no domain)."
+	@if [ -n "$(CLOUDFLARE_TUNNEL_TOKEN)" ]; then \
+		echo "Cloudflare named tunnel installed ($(or $(CLOUDFLARE_TUNNEL_URL),hostname set in dashboard))."; \
+	else \
+		echo "Cloudflare quick tunnel installed (free *.trycloudflare.com — no domain)."; \
+	fi
 	@echo "Status:  make on-the-pi-cloudflare-tunnel-status"
 	@echo "Start:   make on-the-pi-cloudflare-tunnel-start"
 	@echo "Stop:    make on-the-pi-cloudflare-tunnel-stop"
@@ -211,6 +238,26 @@ _init-cloudflare-tunnel:
 	@echo "Settings → Cloudflare Tunnel toggle can start/stop the daemon (uses sudoers above)."
 	@echo "Connect panel shows the trycloudflare URL while the tunnel is running."
 	@sleep 2; curl -fsS http://127.0.0.1:$(CLOUDFLARE_METRICS_PORT)/quicktunnel 2>/dev/null || true; echo
+
+# Switch an already-installed cloudflared to the named-tunnel unit (token file must exist).
+_apply-cloudflare-named-tunnel:
+	@test "$$(uname -s)" = Linux || { echo "_apply-cloudflare-named-tunnel is for Linux (Orange Pi)"; exit 1; }
+	@test -n "$(CLOUDFLARE_TUNNEL_TOKEN)" || { echo "error: CLOUDFLARE_TUNNEL_TOKEN not set"; exit 1; }
+	@test -f "$(CLOUDFLARE_NAMED_UNIT_IN)" || { echo "missing $(CLOUDFLARE_NAMED_UNIT_IN)"; exit 1; }
+	@CLOUDFLARED_BIN=$$(command -v cloudflared 2>/dev/null || echo /usr/bin/cloudflared); \
+	if ! $$CLOUDFLARED_BIN --version >/dev/null 2>&1; then \
+		echo "error: cloudflared not installed — run make on-the-pi-init-cloudflare-tunnel first"; \
+		exit 1; \
+	fi; \
+	sed \
+		-e 's|@REPO_ROOT@|$(CURDIR)|g' \
+		-e "s|@CLOUDFLARED@|$$CLOUDFLARED_BIN|g" \
+		-e 's|@METRICS_PORT@|$(CLOUDFLARE_METRICS_PORT)|g' \
+		-e 's|@WEB_PORT@|$(WEB_PORT)|g' \
+		-e 's|@TOKEN_FILE@|$(CLOUDFLARE_TOKEN_FILE)|g' \
+		$(CLOUDFLARE_NAMED_UNIT_IN) | sudo tee $(CLOUDFLARE_UNIT_DST) >/dev/null; \
+	sudo systemctl daemon-reload; \
+	sudo systemctl enable --now $(CLOUDFLARE_UNIT)
 
 on-the-pi-cloudflare-tunnel-start:
 	@command -v systemctl >/dev/null || { echo "error: systemctl not found"; exit 1; }
@@ -498,7 +545,8 @@ _rust-install-cross-toolchain:
         on-the-mac-rust-check on-the-mac-rust-build on-the-mac-rust-deploy \
         on-the-mac-rust-deploy-cookie on-the-mac-rust-build-remote \
         on-the-mac-rust-deploy-remote on-the-mac-rust-deploy-cookie-remote \
-        on-the-mac-rust-daemon on-the-mac-rust-run on-the-mac-rust-home on-the-mac-run-with-rust
+        on-the-mac-rust-daemon on-the-mac-rust-run on-the-mac-rust-home on-the-mac-run-with-rust \
+        on-the-mac-pi-sync on-the-mac-pi-web-restart
 
 on-the-mac-help:
 	@echo "On-the-Mac targets (run from MacBook):"
@@ -549,6 +597,9 @@ on-the-mac-help:
 	@echo "  make on-the-mac-rust-run                   Deploy + run one-shot command on Pi"
 	@echo "  make on-the-mac-rust-home                  Send home command to daemon on Pi"
 	@echo "  make on-the-mac-run-with-rust              Deploy + daemon + web server on Pi"
+	@echo "  make on-the-mac-pi-sync                    rsync to Pi (excludes .env secrets)"
+	@echo "  make on-the-mac-pi-sync-cloudflare         Push .env tunnel token → Pi (/etc/cloudflared)"
+	@echo "  make on-the-mac-pi-web-restart             sync + restart web service on Pi"
 	@echo "  (Pi systemd daemon: make on-the-pi-rust-daemon — not the rust-daemon alias)"
 	@echo ""
 	@echo "Maintenance:"
@@ -626,6 +677,43 @@ on-the-mac-rust-home:
 on-the-mac-run-with-rust: on-the-mac-rust-deploy
 	ssh -t $(PI_HOST) "sudo $(PI_DEST) daemon --socket $(RUST_SOCKET) & sleep 1; cd ~/cookie-finder && uv run main.py --web"
 
+# Sync repo to Pi (never copies .env / .wifi.env / .serial.env).
+PI_RSYNC_EXCLUDES := --exclude .git --exclude .venv --exclude __pycache__ \
+	--exclude cookie_finder_rust/target --exclude .serial.env --exclude .wifi.env \
+	--exclude .env --exclude .DS_Store --exclude thermal_capture.tiff
+on-the-mac-pi-sync:
+	rsync -avz $(PI_RSYNC_EXCLUDES) $(CURDIR)/ cookie:~/cookie-finder/
+
+# Rsync is separate; this restarts the Pi web unit (needs on-the-pi-init-web-sudoers on the Pi).
+on-the-mac-pi-web-restart: on-the-mac-pi-sync
+	ssh cookie 'cd ~/cookie-finder && make on-the-pi-web-daemon-restart'
+
+# Push Mac .env Cloudflare token + URL to Pi paths (/etc/cloudflared, web.env) — never rsyncs .env into the repo tree.
+on-the-mac-pi-sync-cloudflare:
+	@test -f .env || { echo "error: missing .env (copy .env.example)"; exit 1; }
+	@test -n "$(CLOUDFLARE_TUNNEL_TOKEN)" || { echo "error: set CLOUDFLARE_TUNNEL_TOKEN in .env"; exit 1; }
+	@mkdir -p data
+	@umask 077; printf 'TUNNEL_TOKEN=%s\nCLOUDFLARE_TUNNEL_URL=%s\n' \
+		"$(CLOUDFLARE_TUNNEL_TOKEN)" "$(CLOUDFLARE_TUNNEL_URL)" > $(CLOUDFLARE_SYNC_FILE)
+	@chmod 600 $(CLOUDFLARE_SYNC_FILE)
+	@ssh $(PI_SSH_HOST) 'mkdir -p ~/cookie-finder/data'
+	scp $(CLOUDFLARE_INSTALL_SCRIPT_SRC) $(PI_SSH_HOST):~/cookie-finder/scripts/install-cloudflare-env-on-pi.sh
+	scp $(CLOUDFLARE_NAMED_UNIT_IN) $(PI_SSH_HOST):~/cookie-finder/systemd/cookie-finder-cloudflared-named.service.in
+	rsync -avz $(PI_RSYNC_EXCLUDES) $(CURDIR)/Makefile $(PI_SSH_HOST):~/cookie-finder/
+	scp $(CLOUDFLARE_SYNC_FILE) $(PI_SSH_HOST):~/cookie-finder/data/cloudflare-sync.env
+	@ssh $(PI_SSH_HOST) 'chmod 600 ~/cookie-finder/data/cloudflare-sync.env && chmod +x ~/cookie-finder/scripts/install-cloudflare-env-on-pi.sh'
+	@ssh $(PI_SSH_HOST) 'cd ~/cookie-finder && make on-the-pi-install-cloudflare-env'
+
+on-the-pi-install-cloudflare-env:
+	@test -f "$(CLOUDFLARE_INSTALL_SCRIPT_SRC)" || { echo "missing $(CLOUDFLARE_INSTALL_SCRIPT_SRC)"; exit 1; }
+	@sudo -n /bin/bash "$(CLOUDFLARE_INSTALL_SCRIPT_REPO)" 2>/dev/null || { \
+		echo ""; \
+		echo "sudo password required once (or run make on-the-pi-init-web-sudoers for passwordless installs)."; \
+		echo "  sudo /bin/bash $(CLOUDFLARE_INSTALL_SCRIPT_REPO)"; \
+		echo ""; \
+		sudo /bin/bash "$(CLOUDFLARE_INSTALL_SCRIPT_REPO)"; \
+	}
+
 # =============================================================================
 # On the Pi (run on Orange Pi)
 # =============================================================================
@@ -647,8 +735,9 @@ on-the-mac-run-with-rust: on-the-mac-rust-deploy
         on-the-pi-cloudflare-tunnel-status \
         on-the-pi-wifi-gpio-daemon-install on-the-pi-wifi-gpio-daemon \
         on-the-pi-wifi-gpio-daemon-stop on-the-pi-wifi-gpio-daemon-status \
-        on-the-pi-web-daemon-install on-the-pi-web-daemon \
-        on-the-pi-web-daemon-stop on-the-pi-web-daemon-status \
+        on-the-pi-web-daemon-install on-the-pi-web-daemon on-the-pi-init-web-sudoers \
+        on-the-pi-fix-clock \
+        on-the-pi-web-daemon-restart on-the-pi-web-daemon-stop on-the-pi-web-daemon-status \
         on-the-pi-web-url on-the-pi-mdns \
         on-the-pi-wifi-configure-clients on-the-pi-wifi-fix \
         on-the-pi-armbian-home-screen on-the-pi-wifi-status
@@ -682,6 +771,9 @@ on-the-pi-help:
 	@echo "  make on-the-pi-run-web               Start web server (http://:80 + https://:443)"
 	@echo "  make on-the-pi-run-web-custom        Prompt for host + ports"
 	@echo "  make on-the-pi-web-daemon            Install/start web server systemd service"
+	@echo "  make on-the-pi-init-web-sudoers      Passwordless sudo for web restart (one-time)"
+	@echo "  make on-the-pi-fix-clock            chrony clock fix (passwordless after init-web-sudoers)"
+	@echo "  make on-the-pi-web-daemon-restart    Restart web service (no password after init)"
 	@echo "  make on-the-pi-web-daemon-status     Show web server service status"
 	@echo "  make on-the-pi-web-daemon-stop       Stop web server service"
 	@echo "  make on-the-pi-web-url               Print device IP(s) + web URL/port"
@@ -722,6 +814,10 @@ on-the-pi-init: _init
 on-the-pi-init-wifi: _init-wifi
 on-the-pi-init-software-update: _init-software-update
 on-the-pi-init-cloudflare-tunnel: _init-cloudflare-tunnel
+
+deploy-motion-notify-worker:
+	cd $(CURDIR)/cloudflare/motion-notify && npx wrangler deploy
+
 on-the-pi-clean: _clean
 on-the-pi-armbian-home-screen:
 	@sudo run-parts /etc/update-motd.d/
@@ -851,7 +947,12 @@ on-the-pi-web-daemon-install:
 	@command -v qrencode >/dev/null 2>&1 || sudo apt-get install -y qrencode || true
 	@command -v openssl >/dev/null 2>&1 || sudo apt-get install -y openssl || true
 	@echo "Ensuring TLS certs in $(TLS_DIR)..."
-	@sudo mkdir -p "$(TLS_DIR)"
+	@sudo mkdir -p "$(TLS_DIR)" "$(MOTION_SNAPSHOT_DIR)"
+	@sudo chmod 700 "$(MOTION_SNAPSHOT_DIR)" 2>/dev/null || true
+	@if [ ! -f "$(WEB_ENV_FILE)" ]; then \
+		echo "Optional motion-alert config: sudo install -m 600 /dev/null $(WEB_ENV_FILE)"; \
+		echo "  See docs/usage/motion-alerts.md and .env.example"; \
+	fi
 	@if [ ! -f "$(TLS_DIR)/cert.pem" ] || [ ! -f "$(TLS_DIR)/key.pem" ]; then \
 		printf '%s\n' \
 			'[req]' 'default_bits = 2048' 'prompt = no' 'default_md = sha256' \
@@ -882,16 +983,55 @@ on-the-pi-web-daemon-install:
 		$(WEB_SYSTEMD_UNIT_IN) | sudo tee $(WEB_SYSTEMD_UNIT) >/dev/null
 	@sudo systemctl daemon-reload
 	@sudo systemctl enable cookie-finder-web.service
+	@$(MAKE) --no-print-directory _install-web-sudoers
 	@echo "Installed $(WEB_SYSTEMD_UNIT)"
 	@echo "  python: $(WEB_PYTHON)"
 	@echo "  listen: http://$(WEB_HOST):$(WEB_PORT)  https://$(WEB_HOST):$(WEB_HTTPS_PORT)"
+	@echo "  restart without password: make on-the-pi-web-daemon-restart"
+
+# Narrow sudoers so deploys / scripts can restart the web unit without a password.
+_install-web-sudoers:
+	@test "$$(id -u)" != 0 || { \
+		echo "error: run as $(WEB_OWNER), not root (make invokes sudo)."; \
+		exit 1; \
+	}
+	@command -v systemctl >/dev/null || { echo "error: systemctl not found"; exit 1; }
+	@SYSTEMCTL_BIN=$$(command -v systemctl); \
+	TEE_BIN=$$(command -v tee); \
+	echo "Configuring passwordless sudo for $(WEB_OWNER) → $(WEB_UNIT_NAME)…"; \
+	printf '%s\n' \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$SYSTEMCTL_BIN restart $(WEB_UNIT_NAME)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$SYSTEMCTL_BIN start $(WEB_UNIT_NAME)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$SYSTEMCTL_BIN stop $(WEB_UNIT_NAME)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$SYSTEMCTL_BIN status $(WEB_UNIT_NAME)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$SYSTEMCTL_BIN daemon-reload" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$SYSTEMCTL_BIN enable $(WEB_UNIT_NAME)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$TEE_BIN $(WEB_SYSTEMD_UNIT)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: /bin/bash $(CLOCK_FIX_SCRIPT_REPO)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: /bin/bash $(CLOUDFLARE_INSTALL_SCRIPT_REPO)" \
+		| sudo tee "$(WEB_SUDOERS)" >/dev/null; \
+	sudo chmod 440 "$(WEB_SUDOERS)"; \
+	sudo visudo -cf "$(WEB_SUDOERS)"
+
+on-the-pi-init-web-sudoers: _install-web-sudoers
+	@echo "Done. $(WEB_OWNER) can run: sudo systemctl restart $(WEB_UNIT_NAME) (no password)"
+
+# chrony + fake-hwclock; persist time across reboots (Orange Pi RTC often wrong).
+# Passwordless after: make on-the-pi-init-web-sudoers (includes bash rule for this script).
+on-the-pi-fix-clock:
+	@test -f "$(CLOCK_FIX_SCRIPT_SRC)" || { echo "missing $(CLOCK_FIX_SCRIPT_SRC)"; exit 1; }
+	@sudo -n /bin/bash "$(CLOCK_FIX_SCRIPT_REPO)" 2>/dev/null || sudo /bin/bash "$(CLOCK_FIX_SCRIPT_REPO)"
+
+on-the-pi-web-daemon-restart:
+	@sudo systemctl restart $(WEB_UNIT_NAME)
+	@echo "Restarted $(WEB_UNIT_NAME)"
 
 on-the-pi-web-daemon: on-the-pi-web-daemon-install
 	@echo "Stopping any foreground web server on ports $(WEB_PORT)/$(WEB_HTTPS_PORT)..."
 	@-sudo fuser -k $(WEB_PORT)/tcp 2>/dev/null || true
 	@-sudo fuser -k $(WEB_HTTPS_PORT)/tcp 2>/dev/null || true
 	@sleep 0.5
-	@sudo systemctl restart cookie-finder-web.service
+	@sudo systemctl restart $(WEB_UNIT_NAME)
 	@sleep 1
 	@sudo systemctl --no-pager --full status cookie-finder-web.service || true
 	@echo ""
@@ -901,11 +1041,11 @@ on-the-pi-web-daemon: on-the-pi-web-daemon-install
 	@echo "Follow logs:   sudo journalctl -u cookie-finder-web -f"
 
 on-the-pi-web-daemon-stop:
-	@sudo systemctl stop cookie-finder-web.service
-	@echo "Stopped cookie-finder-web.service"
+	@sudo systemctl stop $(WEB_UNIT_NAME)
+	@echo "Stopped $(WEB_UNIT_NAME)"
 
 on-the-pi-web-daemon-status:
-	@sudo systemctl --no-pager --full status cookie-finder-web.service || true
+	@sudo systemctl --no-pager --full status $(WEB_UNIT_NAME) || true
 	@echo ""
 	@echo "Web server managed by systemd"
 	@echo "Check status:  make on-the-pi-web-daemon-status"

@@ -1834,3 +1834,116 @@ button.shortcut-item:focus-visible {
         padding: 0;
     }
 }
+
+.badge-motion-armed {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(224, 154, 62, 0.12);
+}
+
+.badge-motion-armed .badge-dot.active {
+    background: var(--accent);
+    box-shadow: 0 0 4px rgba(224, 154, 62, 0.7);
+}
+
+.badge-motion-off {
+    border-color: var(--text-tertiary);
+    color: var(--text-tertiary);
+    background: rgba(113, 128, 150, 0.12);
+}
+
+.badge-motion-setup {
+    border-color: var(--text-tertiary);
+    color: var(--text-tertiary);
+    background: rgba(113, 128, 150, 0.08);
+}
+
+.motion-snapshots-modal {
+    max-width: min(960px, 96vw);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.motion-snapshots-hint {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    margin: 0 0 var(--spacing-md);
+}
+
+.motion-snapshots-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 8px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 120px;
+    max-height: 55vh;
+    margin-bottom: var(--spacing-md);
+}
+
+.motion-snapshot-tile {
+    position: relative;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: #000;
+    cursor: pointer;
+}
+
+.motion-snapshot-tile img {
+    width: 100%;
+    height: auto;
+    display: block;
+    vertical-align: middle;
+}
+
+.motion-snapshot-delete {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    background: rgba(0, 0, 0, 0.65);
+    border: none;
+    color: #fff;
+    width: 26px;
+    height: 26px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.motion-snapshots-empty {
+    text-align: center;
+    color: var(--text-tertiary);
+    font-size: 12px;
+}
+
+.motion-snapshots-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.motion-lightbox-overlay .motion-lightbox-inner {
+    position: relative;
+    max-width: min(640px, 96vw);
+    margin: 5vh auto;
+    padding: var(--spacing-md);
+    background: var(--bg-secondary);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+}
+
+.motion-lightbox-img {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: var(--radius-sm);
+}
+
+.motion-lightbox-meta {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin: 8px 0;
+}

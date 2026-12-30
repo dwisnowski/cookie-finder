@@ -279,6 +279,39 @@ class ThermalProcessor:
         valid_contours = [c for c in contours if cv2.contourArea(c) > 100]
         valid_contours.sort(key=cv2.contourArea, reverse=True)
         return valid_contours[:5]
+
+    @staticmethod
+    def detect_alert_motion(
+        frame,
+        prev_frame,
+        *,
+        diff_threshold: int = 20,
+        min_area: float = 25,
+        max_area: float = 8000,
+        max_blobs: int = 3,
+        morph_kernel: int = 9,
+        morph_iterations: int = 1,
+    ):
+        """Small-motion frame differencing for push/archive alerts (mouse-sized blobs)."""
+        if prev_frame is None:
+            return []
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        prev_gray = cv2.cvtColor(prev_frame, cv2.COLOR_BGR2GRAY)
+        diff = cv2.absdiff(gray, prev_gray)
+        _, binary = cv2.threshold(diff, diff_threshold, 255, cv2.THRESH_BINARY)
+        k = max(3, morph_kernel | 1)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+        closed = cv2.morphologyEx(
+            binary, cv2.MORPH_CLOSE, kernel, iterations=morph_iterations
+        )
+        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        valid = [
+            c
+            for c in contours
+            if min_area <= cv2.contourArea(c) <= max_area
+        ]
+        valid.sort(key=cv2.contourArea, reverse=True)
+        return valid[:max_blobs]
     
     @staticmethod
     def draw_heat_boxes(frame, contours, min_area=100, max_boxes=None, min_brightness=0):

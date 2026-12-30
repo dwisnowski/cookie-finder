@@ -44,5 +44,6 @@ Then open `http://<device-ip>/` (or `http://cookie-finder.local/`) in a browser.
 - [Usage — Keyboard Controls](usage/controls.md)
 - [Usage — Modes](usage/modes.md)
 - [Usage — Web Server API](usage/web-server.md)
+- [Usage — Motion alerts](usage/motion-alerts.md)
 - [Reference — Makefile](reference/makefile.md)
 - [Reference — UVC Controls](reference/uvc-controls.md)

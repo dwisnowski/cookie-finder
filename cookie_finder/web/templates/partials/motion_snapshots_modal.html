@@ -1,0 +1,21 @@
+    <div id="motionSnapshotsOverlay" class="modal-overlay">
+        <div class="modal-content motion-snapshots-modal">
+            <button class="modal-close" id="closeMotionSnapshotsBtn" type="button">&times;</button>
+            <div class="modal-header">Motion snapshots</div>
+            <p class="motion-snapshots-hint" id="motionSnapshotsHint">Archived while motion alerts are armed and movement is detected.</p>
+            <div id="motionSnapshotsGrid" class="motion-snapshots-grid"></div>
+            <p id="motionSnapshotsEmpty" class="motion-snapshots-empty" hidden>No snapshots yet.</p>
+            <div class="motion-snapshots-actions">
+                <button class="btn" id="btn_motion_snapshots_refresh" type="button" style="font-size: 11px;">Refresh</button>
+                <button class="btn" id="btn_motion_snapshots_clear" type="button" style="font-size: 11px;">Clear all snapshots</button>
+            </div>
+        </div>
+    </div>
+    <div id="motionSnapshotLightbox" class="modal-overlay motion-lightbox-overlay">
+        <div class="motion-lightbox-inner" id="motionLightboxInner">
+            <button class="modal-close" id="closeMotionLightboxBtn" type="button">&times;</button>
+            <img id="motionLightboxImg" alt="Motion snapshot" class="motion-lightbox-img">
+            <p id="motionLightboxMeta" class="motion-lightbox-meta"></p>
+            <button class="btn" id="btn_motion_lightbox_delete" type="button" style="font-size: 11px;">Delete snapshot</button>
+        </div>
+    </div>

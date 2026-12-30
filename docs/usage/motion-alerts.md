@@ -1,0 +1,57 @@
+# Motion alerts and snapshot archive
+
+Detect small movement (e.g. a mouse in an empty thermal scene), save JPEGs on the Pi while motion continues, and send iPhone push notifications via [ntfy](https://ntfy.sh) (through a small Cloudflare Worker).
+
+## Prerequisites
+
+1. Web service running (`make on-the-pi-web-daemon`).
+2. mDNS optional but recommended for tap-to-open links: `make on-the-pi-mdns` → `https://cookie-finder.local/`.
+3. Deploy the Worker in [`cloudflare/motion-notify/`](../../cloudflare/motion-notify/README.md).
+4. iPhone: install the ntfy app and subscribe to your private topic.
+
+## Pi configuration
+
+Create `/etc/cookie-finder/web.env` (loaded by `cookie-finder-web.service`):
+
+```bash
+COOKIE_FINDER_MOTION_ALERT_WEBHOOK=https://YOUR_WORKER.workers.dev/notify
+COOKIE_FINDER_MOTION_ALERT_SECRET=your-long-random-secret
+
+# Optional tuning (defaults shown)
+COOKIE_FINDER_MOTION_ALERT_COOLDOWN_SEC=30
+COOKIE_FINDER_MOTION_ALERT_DEFAULT_ARMED=0
+COOKIE_FINDER_PUBLIC_APP_URL=https://cookie-finder.local
+COOKIE_FINDER_MOTION_SNAPSHOT_MAX_BYTES=20971520
+```
+
+Restart after changes:
+
+```bash
+sudo systemctl restart cookie-finder-web
+```
+
+## Web UI
+
+- **Settings → Motion alerts:** arm/disarm, storage usage, Pi disk free space.
+- **View motion snapshots:** gallery with delete per image and clear all.
+- Header badge: **Alerts armed** / **Alerts off** / **Alerts setup**.
+
+Push notifications include a link to `https://cookie-finder.local/?view=motion-snapshots` (LAN + mDNS required).
+
+## Behavior
+
+| Event | Action |
+|--------|--------|
+| Armed + motion detected | Save JPEG locally every **5s** while motion continues (2s idle ends session) |
+| Armed + motion | iPhone push at most every **30s** with thumbnail |
+| Archive size | Rolling quota default **20 MB**, max **200 MB** (`COOKIE_FINDER_MOTION_SNAPSHOT_MAX_BYTES`) |
+
+Detection uses alert-specific frame differencing (not the **M** viewing mode). Tune via `COOKIE_FINDER_MOTION_ALERT_DIFF_THRESHOLD`, `MIN_AREA`, `MAX_AREA`, `MAX_BLOBS` in `web.env`.
+
+## Deploy Worker from dev machine
+
+```bash
+make deploy-motion-notify-worker
+```
+
+Or see `cloudflare/motion-notify/README.md`.
