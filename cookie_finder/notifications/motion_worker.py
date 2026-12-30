@@ -66,6 +66,7 @@ def enqueue(
 
 
 def _loop() -> None:
+    global _pending
     while True:
         _wake.wait(timeout=1.0)
         _wake.clear()

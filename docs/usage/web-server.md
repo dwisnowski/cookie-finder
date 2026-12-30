@@ -13,6 +13,8 @@ Started with `make run` (or `uv run main.py --web`). Serves on **HTTP :80** and 
 | `GET` | `/video` | MJPEG stream (~50 FPS, JPEG quality 65) |
 | `GET` | `/state` | Full processor state as JSON |
 | `GET` | `/camera-status` | `{connected, camera_id, message}` |
+| `GET` | `/camera/video-rotation` | `{ rotation_deg }` — live stream + snapshot display (0–359, default 270) |
+| `POST` | `/camera/video-rotation` | JSON `{ "rotation_deg": number }` — persisted on the Pi |
 | `GET` | `/available-cameras` | List of working camera device IDs + current |
 | `GET` | `/gimbal/status` | Rust daemon `{running, socket, service_active}` |
 | `GET` | `/cloudflare/status` | Quick tunnel `{running, url, mode, unit, …}` (`url` is the live `*.trycloudflare.com` when up) |

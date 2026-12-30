@@ -1,35 +1,44 @@
     <div class="header">
-        <div class="header-badges">
+        <div class="header-brand">
+            <h1>Cookie Finder</h1>
+        </div>
+        <div class="header-badges status-rail" role="group" aria-label="System status">
             <button type="button" class="badge badge-clickable" id="badge_rust" data-badge-tip="rust" title="Rust gimbal daemon — click for tips" aria-label="Rust daemon status">
+                <i class="bi bi-cpu badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_rust_dot"></span>
-                <span id="badge_rust_text">Rust —</span>
+                <span class="badge-label" id="badge_rust_text"></span>
             </button>
             <button type="button" class="badge badge-clickable" id="badge_gamepad" data-badge-tip="gamepad" title="Gamepad — click for tips" aria-label="Gamepad status">
+                <i class="bi bi-controller badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_gamepad_dot"></span>
-                <span id="badge_gamepad_text">—</span>
+                <span class="badge-label" id="badge_gamepad_text"></span>
             </button>
             <button type="button" class="badge badge-clickable" id="badge_camera" data-badge-tip="camera" title="Camera — click for tips" aria-label="Camera status">
+                <i class="bi bi-camera-video badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_camera_dot"></span>
-                <span id="badge_camera_text">—</span>
+                <span class="badge-label" id="badge_camera_text"></span>
             </button>
             <button type="button" class="badge badge-clickable" id="badge_wifi" data-badge-tip="wifi" title="WiFi mode — click for tips" aria-label="WiFi status">
+                <i class="bi bi-wifi badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_wifi_dot"></span>
-                <span id="badge_wifi_text">WiFi —</span>
+                <span class="badge-label" id="badge_wifi_text">—</span>
             </button>
             <button type="button" class="badge badge-clickable" id="badge_cloudflare" data-badge-tip="cloudflare" title="Cloudflare Tunnel — click for tips" aria-label="Cloudflare Tunnel status">
+                <i class="bi bi-cloud badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_cloudflare_dot"></span>
-                <span id="badge_cloudflare_text">CF —</span>
+                <span class="badge-label" id="badge_cloudflare_text"></span>
             </button>
             <button type="button" class="badge badge-clickable" id="badge_motion_alerts" data-badge-tip="motion_alerts" title="Motion alerts — click for tips" aria-label="Motion alerts status">
+                <i class="bi bi-bell badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_motion_alerts_dot"></span>
-                <span id="badge_motion_alerts_text">Alerts —</span>
+                <span class="badge-label" id="badge_motion_alerts_text">Setup</span>
             </button>
             <button type="button" class="badge badge-clickable" id="badge_fps" data-badge-tip="fps" title="Stream rate — click for tips" aria-label="Stream rate">
-                <span class="badge-dot badge-dot.active" id="badge_fps_dot"></span>
-                <span id="badge_fps_text">50 Hz</span>
+                <i class="bi bi-speedometer2 badge-icon" aria-hidden="true"></i>
+                <span class="badge-dot badge-dot active" id="badge_fps_dot"></span>
+                <span class="badge-label" id="badge_fps_text">50 Hz</span>
             </button>
         </div>
-        <h1>Cookie Finder</h1>
         <div class="header-actions">
             <button type="button" class="header-help" id="btn_toggle_motor" title="Hide motor panel" aria-label="Show or hide motor panel" aria-pressed="true" aria-controls="panelMotor">
                 <i class="bi bi-joystick" aria-hidden="true"></i>

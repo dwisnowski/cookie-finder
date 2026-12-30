@@ -34,6 +34,37 @@
                     </button>
                 </div>
             </div>
+
+            <!-- Thermal camera capture (near top — release UVC when idle) -->
+            <div id="settingsThermalCamera" class="settings-panel settings-panel-thermal">
+                <div class="settings-panel-title">Thermal camera</div>
+                <p class="settings-panel-hint">
+                    Turn off capture to release the UVC device and stop streaming when the Pi is idle. Reduces sensor wear and USB power draw. Persists across restarts.
+                </p>
+                <div class="motor-invert-row" style="margin-bottom: 8px;">
+                    <label class="motor-invert-toggle" for="toggle_camera_capture" style="width: 100%;">
+                        <span class="motor-invert-label" id="cameraCaptureToggleLabel">Camera capture</span>
+                        <input type="checkbox" id="toggle_camera_capture" class="motor-invert-input" aria-label="Thermal camera capture on or off" checked>
+                        <span class="motor-invert-switch" aria-hidden="true"></span>
+                    </label>
+                </div>
+                <div id="cameraCaptureToggleHint" class="settings-panel-hint" style="margin: 0;">
+                    When off, motion alerts cannot see new frames until capture is enabled again.
+                </div>
+                <div class="settings-panel-subsection" style="margin-top: 14px;">
+                    <div class="slider-label">Video &amp; snapshot rotation: <span id="val_settings_video_rotation">270°</span></div>
+                    <input type="range" min="0" max="359" value="270" step="1" id="slider_settings_video_rotation" class="video-rotation-slider" title="Rotate live stream and saved motion snapshots" aria-label="Video and snapshot rotation">
+                    <div class="button-grid" style="grid-template-columns: 1fr 1fr 1fr 1fr; margin-top: 8px;">
+                        <button class="btn" type="button" id="btn_settings_rotate_ccw" title="Rotate −90°">−90°</button>
+                        <button class="btn" type="button" id="btn_settings_rotate_cw" title="Rotate +90°">+90°</button>
+                        <button class="btn" type="button" id="btn_settings_rotate_180" title="Rotate 180°">180°</button>
+                        <button class="btn" type="button" id="btn_settings_rotate_reset" title="Reset to 0°">0°</button>
+                    </div>
+                    <p class="settings-panel-hint" style="margin: 8px 0 0;">
+                        Rotates the live stream, snapshot gallery, and push JPEGs. Persists on the Pi (default −90° / 270°).
+                    </p>
+                </div>
+            </div>
             
             <!-- Joystick Preset Section -->
             <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); text-align: center; border: 1px solid var(--border-color);">
@@ -138,24 +169,6 @@
                 </div>
             </div>
             
-            <!-- Thermal camera capture -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
-                <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Thermal camera</div>
-                <p style="font-size: 10px; color: var(--text-tertiary); margin: 0 0 10px; line-height: 1.4;">
-                    Turn off capture to release the UVC device and stop streaming when the Pi is idle. Reduces sensor wear and USB power draw. Setting persists across restarts.
-                </p>
-                <div class="motor-invert-row" style="margin-bottom: 8px;">
-                    <label class="motor-invert-toggle" for="toggle_camera_capture" style="width: 100%;">
-                        <span class="motor-invert-label" id="cameraCaptureToggleLabel">Camera capture</span>
-                        <input type="checkbox" id="toggle_camera_capture" class="motor-invert-input" aria-label="Thermal camera capture on or off" checked>
-                        <span class="motor-invert-switch" aria-hidden="true"></span>
-                    </label>
-                </div>
-                <div id="cameraCaptureToggleHint" style="font-size: 10px; color: var(--text-tertiary); line-height: 1.4;">
-                    When off, motion alerts cannot see new frames until capture is enabled again.
-                </div>
-            </div>
-
             <!-- Device Controls Section -->
             <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Device Controls</div>

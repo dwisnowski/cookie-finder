@@ -415,11 +415,37 @@ function normalizeRotationDeg(deg) {
 function loadSavedVideoRotation() {
     try {
         const raw = localStorage.getItem(VIDEO_ROTATION_STORAGE_KEY);
-        if (raw == null || raw === '') return 0;
+        if (raw == null || raw === '') return 270;
         return normalizeRotationDeg(raw);
     } catch (_) {
-        return 0;
+        return 270;
     }
+}
+
+let videoRotationServerSyncTimer = null;
+
+function syncVideoRotationControls(degrees) {
+    document.querySelectorAll('.video-rotation-slider').forEach((el) => {
+        if (Number(el.value) !== degrees) {
+            el.value = String(degrees);
+        }
+    });
+    ['val_video_rotation', 'val_settings_video_rotation'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = degrees + '°';
+    });
+}
+
+function scheduleVideoRotationServerSync(degrees) {
+    if (videoRotationServerSyncTimer) clearTimeout(videoRotationServerSyncTimer);
+    videoRotationServerSyncTimer = setTimeout(() => {
+        videoRotationServerSyncTimer = null;
+        fetch('/camera/video-rotation', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rotation_deg: degrees }),
+        }).catch((e) => console.error('Video rotation save failed:', e));
+    }, 300);
 }
 
 function saveVideoRotation(deg) {
@@ -432,17 +458,9 @@ function saveVideoRotation(deg) {
 
 function applyVideoRotation(deg) {
     const degrees = normalizeRotationDeg(deg);
+    syncVideoRotationControls(degrees);
     const img = document.getElementById('videoStream');
     const frame = document.getElementById('videoStreamFrame');
-    const slider = document.getElementById('slider_video_rotation');
-    const label = document.getElementById('val_video_rotation');
-
-    if (slider && Number(slider.value) !== degrees) {
-        slider.value = String(degrees);
-    }
-    if (label) {
-        label.textContent = degrees + '°';
-    }
     if (!img || !frame) return;
 
     // Layout size before transform (transform does not affect flow).
@@ -460,18 +478,80 @@ function applyVideoRotation(deg) {
 
     img.style.transform = `rotate(${degrees}deg) scale(${scale})`;
     frame.style.height = Math.max(1, boundH * scale) + 'px';
+    applyAllSnapshotGalleryRotations();
 }
 
-function setVideoRotation(deg, { persist = true } = {}) {
+function getVideoRotationDeg() {
+    const slider = document.querySelector('.video-rotation-slider');
+    return slider ? normalizeRotationDeg(slider.value) : loadSavedVideoRotation();
+}
+
+function layoutMotionLightboxImage() {
+    const img = document.getElementById('motionLightboxImg');
+    const stage = document.getElementById('motionLightboxStage');
+    if (!img || !stage || !img.naturalWidth) return;
+
+    const deg = getVideoRotationDeg();
+    const stageW = stage.clientWidth || 1;
+    const maxStageH = Math.min(window.innerHeight * 0.62, 720);
+
+    let layoutW = Math.min(stageW, img.naturalWidth);
+    const layoutH = layoutW * (img.naturalHeight / img.naturalWidth);
+    const rad = (deg * Math.PI) / 180;
+    const boundW = Math.abs(layoutW * Math.cos(rad)) + Math.abs(layoutH * Math.sin(rad));
+    const boundH = Math.abs(layoutW * Math.sin(rad)) + Math.abs(layoutH * Math.cos(rad));
+    const scale = Math.min(1, stageW / boundW, maxStageH / boundH);
+
+    img.style.width = `${layoutW}px`;
+    img.style.maxWidth = '100%';
+    img.style.height = 'auto';
+    img.style.transformOrigin = 'center center';
+    img.style.transform =
+        deg || scale < 1 ? `rotate(${deg}deg) scale(${scale})` : 'none';
+    stage.style.height = `${Math.max(1, Math.ceil(boundH * scale))}px`;
+}
+
+function applySnapshotImageRotation(img) {
+    if (!img) return;
+    const deg = getVideoRotationDeg();
+    img.style.transformOrigin = 'center center';
+    if (img.id === 'motionLightboxImg') {
+        layoutMotionLightboxImage();
+        return;
+    }
+    img.style.width = '';
+    img.style.transform = deg ? `rotate(${deg}deg)` : '';
+}
+
+function applyAllSnapshotGalleryRotations() {
+    document.querySelectorAll('.motion-snapshot-tile img').forEach(applySnapshotImageRotation);
+    if (motionSnapshotLightbox && motionSnapshotLightbox.classList.contains('active')) {
+        layoutMotionLightboxImage();
+    }
+}
+
+function setVideoRotation(deg, { persist = true, syncServer = true } = {}) {
     const degrees = normalizeRotationDeg(deg);
     applyVideoRotation(degrees);
     if (persist) saveVideoRotation(degrees);
+    if (syncServer) scheduleVideoRotationServerSync(degrees);
 }
 
 function nudgeVideoRotation(delta) {
-    const slider = document.getElementById('slider_video_rotation');
+    const slider = document.querySelector('.video-rotation-slider');
     const current = slider ? Number(slider.value) : loadSavedVideoRotation();
     setVideoRotation(current + delta);
+}
+
+async function initVideoRotationFromServer() {
+    try {
+        const resp = await fetch('/camera/video-rotation');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        setVideoRotation(data.rotation_deg ?? 270, { persist: true, syncServer: false });
+    } catch (_) {
+        setVideoRotation(loadSavedVideoRotation(), { persist: false, syncServer: false });
+    }
 }
 
 function sendMotorSpeed() {
@@ -1016,6 +1096,7 @@ function updateStatusBadges() {
     updateRustBadge();
 
     // Update gamepad badge (browser Gamepad API and/or Pi BlueZ pad)
+    const gamepadBadge = document.getElementById('badge_gamepad');
     const gamepadDot = document.getElementById('badge_gamepad_dot');
     const gamepadText = document.getElementById('badge_gamepad_text');
     const piPad = bluetoothConnectedDevices && bluetoothConnectedDevices.length > 0
@@ -1023,28 +1104,41 @@ function updateStatusBadges() {
         : null;
     if (connectedGamepads && connectedGamepads.length > 0) {
         gamepadDot.classList.add('active');
-        const name = connectedGamepads[activeGamepadIndex]?.id || 'Connected';
-        gamepadText.textContent = name.substring(0, 20);
+        gamepadText.textContent = '';
+        if (gamepadBadge) {
+            const name = connectedGamepads[activeGamepadIndex]?.id || 'Browser gamepad';
+            gamepadBadge.title = `Gamepad: ${name} — click for tips`;
+        }
     } else if (piPad) {
         gamepadDot.classList.add('active');
-        gamepadText.textContent = (piPad.name || 'bluetooth').substring(0, 20);
+        gamepadText.textContent = '';
+        if (gamepadBadge) {
+            gamepadBadge.title = `Gamepad: ${piPad.name || 'Bluetooth'} — click for tips`;
+        }
     } else {
         gamepadDot.classList.remove('active');
-        gamepadText.textContent = 'bluetooth';
+        gamepadText.textContent = '';
+        if (gamepadBadge) gamepadBadge.title = 'Gamepad — click for tips';
     }
 
     // Update camera badge
     const cameraDot = document.getElementById('badge_camera_dot');
     const cameraText = document.getElementById('badge_camera_text');
+    const cameraBadge = document.getElementById('badge_camera');
     if (cameraCaptureDisabled) {
         cameraDot.classList.remove('active');
-        cameraText.textContent = 'off';
+        cameraText.textContent = 'Off';
+        if (cameraBadge) cameraBadge.title = 'Camera off (capture disabled) — click for tips';
     } else if (currentCamera !== null && currentCamera !== undefined) {
         cameraDot.classList.add('active');
-        cameraText.textContent = `/dev/video${currentCamera}`;
+        cameraText.textContent = String(currentCamera);
+        if (cameraBadge) {
+            cameraBadge.title = `Camera /dev/video${currentCamera} — click for tips`;
+        }
     } else {
         cameraDot.classList.remove('active');
-        cameraText.textContent = 'camera';
+        cameraText.textContent = '—';
+        if (cameraBadge) cameraBadge.title = 'Camera — click for tips';
     }
 
     updateWifiBadge();
@@ -1067,11 +1161,13 @@ function updateRustBadge() {
     badge.classList.remove('badge-rust-down');
     if (rustStatus.running) {
         dot.classList.add('active');
-        text.textContent = 'Rust';
+        text.textContent = '';
+        badge.title = 'Rust gimbal daemon running — click for tips';
     } else {
         badge.classList.add('badge-rust-down');
         dot.classList.remove('active');
-        text.textContent = 'Rust down';
+        text.textContent = 'Down';
+        badge.title = 'Rust gimbal daemon down — click for tips';
     }
 }
 
@@ -1097,13 +1193,19 @@ function updateCloudflareBadge() {
     if (cloudflareStatus.running) {
         badge.classList.add('badge-cloudflare-ok');
         dot.classList.add('active');
-        text.textContent = cloudflareStatus.url ? 'CF Tunnel' : 'CF…';
+        text.textContent = '';
+        badge.title = cloudflareStatus.url
+            ? `Cloudflare Tunnel: ${cloudflareStatus.url} — click for tips`
+            : 'Cloudflare Tunnel starting — click for tips';
         return;
     }
 
     badge.classList.add('badge-cloudflare-down');
     dot.classList.remove('active');
-    text.textContent = cloudflareStatus.installed ? 'CF down' : 'CF off';
+    text.textContent = cloudflareStatus.installed ? 'Down' : 'Off';
+    badge.title = cloudflareStatus.installed
+        ? 'Cloudflare Tunnel down — click for tips'
+        : 'Cloudflare Tunnel not installed — click for tips';
 }
 
 function updateCloudflareToggle() {
@@ -1183,17 +1285,17 @@ function updateMotionAlertsBadge() {
     if (!motionAlertsStatus.configured) {
         badge.classList.add('badge-motion-setup');
         dot.classList.remove('active');
-        text.textContent = 'Alerts setup';
+        text.textContent = 'Setup';
         return;
     }
     if (motionAlertsStatus.armed) {
         badge.classList.add('badge-motion-armed');
         dot.classList.add('active');
-        text.textContent = motionAlertsStatus.active ? 'Alerts armed' : 'Alerts armed';
+        text.textContent = 'Armed';
     } else {
         badge.classList.add('badge-motion-off');
         dot.classList.remove('active');
-        text.textContent = 'Alerts off';
+        text.textContent = 'Off';
     }
 }
 
@@ -1260,7 +1362,7 @@ function updateVideoMotionOutline() {
 }
 
 function applyMotionAlertsStatus(data) {
-    const prevCount = motionAlertsLastKnownCount;
+    const prevCount = motionSnapshotsLastKnownCount;
     motionAlertsStatus = Object.assign({}, motionAlertsStatus, data || {});
     if (data && data.storage) {
         motionAlertsStatus.storage = Object.assign({}, data.storage);
@@ -1361,6 +1463,7 @@ function renderMotionSnapshotsGallery(grid, empty, list) {
         tile.addEventListener('click', () => openMotionLightbox(item));
         tile.appendChild(img);
         tile.appendChild(del);
+        applySnapshotImageRotation(img);
         grid.appendChild(tile);
     });
 }
@@ -1419,7 +1522,11 @@ function openMotionLightbox(item) {
     motionLightboxName = item.name;
     const img = document.getElementById('motionLightboxImg');
     const meta = document.getElementById('motionLightboxMeta');
-    if (img) img.src = item.url;
+    if (img) {
+        img.onload = () => layoutMotionLightboxImage();
+        img.src = item.url;
+        if (img.complete && img.naturalWidth) layoutMotionLightboxImage();
+    }
     if (meta) {
         meta.textContent = `${item.name} · ${formatBytes(item.size_bytes)} · ${item.mtime_iso || ''}`;
     }
@@ -1572,36 +1679,36 @@ bindMotorSpeedSlider(sliderTiltSpeed, 'slider_tilt_speed_modal');
 bindMotorSpeedSlider(sliderTiltSpeedModal, 'slider_tilt_speed');
 updateMotorSpeedLabels();
 
-const sliderVideoRotation = document.getElementById('slider_video_rotation');
-if (sliderVideoRotation) {
-    sliderVideoRotation.addEventListener('input', (e) => {
+document.querySelectorAll('.video-rotation-slider').forEach((slider) => {
+    slider.addEventListener('input', (e) => {
         setVideoRotation(e.target.value);
     });
+});
+
+function wireVideoRotationButton(id, handler) {
+    const btn = document.getElementById(id);
+    if (btn) btn.addEventListener('click', handler);
 }
-const btnRotateCcw = document.getElementById('btn_rotate_ccw');
-if (btnRotateCcw) {
-    btnRotateCcw.addEventListener('click', () => nudgeVideoRotation(-90));
-}
-const btnRotateCw = document.getElementById('btn_rotate_cw');
-if (btnRotateCw) {
-    btnRotateCw.addEventListener('click', () => nudgeVideoRotation(90));
-}
-const btnRotate180 = document.getElementById('btn_rotate_180');
-if (btnRotate180) {
-    btnRotate180.addEventListener('click', () => nudgeVideoRotation(180));
-}
-const btnRotateReset = document.getElementById('btn_rotate_reset');
-if (btnRotateReset) {
-    btnRotateReset.addEventListener('click', () => setVideoRotation(0));
-}
+wireVideoRotationButton('btn_rotate_ccw', () => nudgeVideoRotation(-90));
+wireVideoRotationButton('btn_rotate_cw', () => nudgeVideoRotation(90));
+wireVideoRotationButton('btn_rotate_180', () => nudgeVideoRotation(180));
+wireVideoRotationButton('btn_rotate_reset', () => setVideoRotation(0));
+wireVideoRotationButton('btn_settings_rotate_ccw', () => nudgeVideoRotation(-90));
+wireVideoRotationButton('btn_settings_rotate_cw', () => nudgeVideoRotation(90));
+wireVideoRotationButton('btn_settings_rotate_180', () => nudgeVideoRotation(180));
+wireVideoRotationButton('btn_settings_rotate_reset', () => setVideoRotation(0));
 
 const videoStreamEl = document.getElementById('videoStream');
 if (videoStreamEl) {
-    const refreshRotation = () => setVideoRotation(loadSavedVideoRotation(), { persist: false });
-    videoStreamEl.addEventListener('load', refreshRotation);
-    window.addEventListener('resize', refreshRotation);
-    refreshRotation();
+    const refreshRotationLayout = () => {
+        const slider = document.querySelector('.video-rotation-slider');
+        const deg = slider ? Number(slider.value) : loadSavedVideoRotation();
+        applyVideoRotation(deg);
+    };
+    videoStreamEl.addEventListener('load', refreshRotationLayout);
+    window.addEventListener('resize', refreshRotationLayout);
 }
+initVideoRotationFromServer();
 
 // Motor control
 /** Maps logical UI command → resolved command currently running (handles invert mid-press). */
@@ -1947,34 +2054,40 @@ function updateWifiBadge() {
     if (wifiStatus.powering_off) {
         badge.classList.add('badge-wifi-unknown');
         dot.classList.remove('active');
-        text.textContent = 'Shutting down…';
+        text.textContent = '…';
+        badge.title = 'WiFi shutting down — click for tips';
         return;
     }
     if (wifiStatus.switching) {
         badge.classList.add('badge-wifi-unknown');
         dot.classList.remove('active');
-        text.textContent = 'WiFi switching…';
+        text.textContent = '…';
+        badge.title = 'WiFi switching — click for tips';
         return;
     }
 
     if (wifiStatus.mode === 'ap') {
         badge.classList.add('badge-wifi-ap');
         dot.classList.add('active');
-        text.textContent = `AP · ${wifiStatus.ap_ssid || 'cookie-finder'}`;
+        text.textContent = 'AP';
+        badge.title = `WiFi AP · ${wifiStatus.ap_ssid || 'cookie-finder'} — click for tips`;
         return;
     }
 
     if (wifiStatus.mode === 'client') {
         badge.classList.add('badge-wifi-client');
         dot.classList.add('active');
-        const ssid = wifiStatus.ssid ? wifiStatus.ssid : 'network';
-        text.textContent = `Client · ${ssid}`;
+        text.textContent = wifiStatus.ssid ? wifiStatus.ssid : 'Client';
+        badge.title = wifiStatus.ssid
+            ? `WiFi client · ${wifiStatus.ssid} — click for tips`
+            : 'WiFi client — click for tips';
         return;
     }
 
     badge.classList.add('badge-wifi-unknown');
     dot.classList.remove('active');
-    text.textContent = wifiStatus.supported === false ? 'WiFi n/a' : 'WiFi —';
+    text.textContent = wifiStatus.supported === false ? 'N/A' : '—';
+    badge.title = 'WiFi mode — click for tips';
 }
 
 function updateWifiSettingsUI() {
@@ -2391,6 +2504,11 @@ if (motionSnapshotLightbox) {
         if (e.target === motionSnapshotLightbox) closeMotionLightbox();
     });
 }
+window.addEventListener('resize', () => {
+    if (motionSnapshotLightbox && motionSnapshotLightbox.classList.contains('active')) {
+        layoutMotionLightboxImage();
+    }
+});
 const btnMotionLightboxDelete = document.getElementById('btn_motion_lightbox_delete');
 if (btnMotionLightboxDelete) {
     btnMotionLightboxDelete.addEventListener('click', () => {

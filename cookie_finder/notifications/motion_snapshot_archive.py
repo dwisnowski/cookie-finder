@@ -160,6 +160,7 @@ def write_local(frame, contours) -> str | None:
         max_width=local_max_width(),
         quality=local_jpeg_quality(),
         use_palette=use_palette(),
+        rotate_output=False,
     )
     if not jpeg:
         _last_write_error = "failed to encode snapshot JPEG"

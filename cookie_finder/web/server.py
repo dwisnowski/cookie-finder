@@ -30,7 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from jinja2 import Environment, FileSystemLoader
 
-from cookie_finder.camera import capture_control
+from cookie_finder.camera import capture_control, video_rotation
 from cookie_finder.camera.processor import ThermalProcessor
 from cookie_finder.gimbal.rust_client import RustGimbalClient
 from cookie_finder.bluetooth.controller import BluetoothController
@@ -890,6 +890,30 @@ def create_app(camera_id=None):
         broadcast_camera_status_threadsafe(force=True)
         broadcast_available_cameras_threadsafe(force=True)
         return data
+
+    @app.get("/camera/video-rotation")
+    def camera_video_rotation_get():
+        return video_rotation.status_dict()
+
+    @app.post("/camera/video-rotation")
+    async def camera_video_rotation_set(request: Request):
+        try:
+            payload = await request.json()
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="invalid JSON")
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="body must be a JSON object")
+        raw = payload.get("rotation_deg")
+        if raw is None:
+            raw = payload.get("rotation")
+        if raw is None:
+            raise HTTPException(status_code=400, detail="rotation_deg required")
+        try:
+            deg = int(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="rotation_deg must be an integer")
+        video_rotation.set_rotation_deg(deg)
+        return video_rotation.status_dict()
 
     @app.get("/gimbal/status")
     def gimbal_status():

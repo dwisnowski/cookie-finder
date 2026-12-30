@@ -14,7 +14,9 @@
     <div id="motionSnapshotLightbox" class="modal-overlay motion-lightbox-overlay">
         <div class="motion-lightbox-inner" id="motionLightboxInner">
             <button class="modal-close" id="closeMotionLightboxBtn" type="button">&times;</button>
-            <img id="motionLightboxImg" alt="Motion snapshot" class="motion-lightbox-img">
+            <div class="motion-lightbox-stage" id="motionLightboxStage" aria-hidden="true">
+                <img id="motionLightboxImg" alt="Motion snapshot" class="motion-lightbox-img">
+            </div>
             <p id="motionLightboxMeta" class="motion-lightbox-meta"></p>
             <button class="btn" id="btn_motion_lightbox_delete" type="button" style="font-size: 11px;">Delete snapshot</button>
         </div>
