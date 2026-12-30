@@ -1,0 +1,17 @@
+        <div class="controls snapshots-panel" id="panelSnapshots">
+            <div class="section snapshots-panel-section">
+                <div class="section-title section-title-row">
+                    <span>Motion snapshots</span>
+                    <button type="button" class="panel-dismiss-btn" id="btn_hide_panel_snapshots" title="Hide snapshots panel" aria-label="Hide snapshots panel">
+                        <i class="bi bi-chevron-double-right" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <p class="motion-snapshots-hint" id="motionSnapshotsPanelHint">Archived while motion alerts are armed and movement is detected.</p>
+                <div id="motionSnapshotsPanelGrid" class="motion-snapshots-grid motion-snapshots-panel-grid"></div>
+                <p id="motionSnapshotsPanelEmpty" class="motion-snapshots-empty" hidden>No snapshots yet.</p>
+                <div class="motion-snapshots-actions">
+                    <button class="btn" id="btn_motion_snapshots_panel_refresh" type="button" style="font-size: 11px;">Refresh</button>
+                    <button class="btn" id="btn_motion_snapshots_panel_clear" type="button" style="font-size: 11px;">Clear all</button>
+                </div>
+            </div>
+        </div>

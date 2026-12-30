@@ -19,6 +19,9 @@ _DEFAULT_DIR = "/var/lib/cookie-finder/motion-snapshots"
 
 _lock = threading.Lock()
 _last_local_save_at = 0.0
+_writes_since_prune = 0
+_last_write_error: str | None = None
+_PRUNE_EVERY_N_WRITES = 5
 
 
 def _env_int(name: str, default: int) -> int:
@@ -54,7 +57,7 @@ def local_interval_sec() -> float:
 
 
 def local_max_width() -> int:
-    return _env_int("COOKIE_FINDER_MOTION_SNAPSHOT_MAX_WIDTH", 640)
+    return _env_int("COOKIE_FINDER_MOTION_SNAPSHOT_MAX_WIDTH", 480)
 
 
 def local_jpeg_quality() -> int:
@@ -65,6 +68,17 @@ def use_palette() -> bool:
     return _env_flag("COOKIE_FINDER_MOTION_ALERT_SNAPSHOT_PALETTE", True)
 
 
+def _service_owner_uid_gid() -> tuple[int, int] | None:
+    name = os.environ.get("COOKIE_FINDER_USER", "cookie").strip() or "cookie"
+    try:
+        import pwd
+
+        ent = pwd.getpwnam(name)
+        return ent.pw_uid, ent.pw_gid
+    except (ImportError, KeyError):
+        return None
+
+
 def ensure_dir() -> None:
     path = snapshot_dir()
     path.mkdir(parents=True, exist_ok=True)
@@ -72,6 +86,17 @@ def ensure_dir() -> None:
         path.chmod(0o700)
     except OSError:
         pass
+    if os.geteuid() == 0:
+        own = _service_owner_uid_gid()
+        if own:
+            try:
+                os.chown(path, own[0], own[1])
+            except OSError:
+                pass
+
+
+def last_write_error() -> str | None:
+    return _last_write_error
 
 
 def validate_snapshot_name(name: str) -> Path:
@@ -113,35 +138,46 @@ def _new_filename() -> str:
     return now.strftime("%Y%m%d-%H%M%S-") + f"{now.microsecond // 1000:03d}.jpg"
 
 
-def maybe_save_local(frame, contours, motion_active: bool) -> str | None:
-    """Save JPEG at most once per interval while motion is active. Returns filename if saved."""
+def try_claim_local_save_slot() -> bool:
+    """True if a local snapshot may be scheduled (capture thread — no JPEG work)."""
     global _last_local_save_at
-    if not motion_active:
-        return None
     now = time.monotonic()
     interval = local_interval_sec()
     with _lock:
         if now - _last_local_save_at < interval:
-            return None
-        jpeg = encode_jpeg_bytes(
-            frame,
-            contours,
-            max_width=local_max_width(),
-            quality=local_jpeg_quality(),
-            use_palette=use_palette(),
-        )
-        if not jpeg:
-            return None
-        ensure_dir()
-        name = _new_filename()
-        path = snapshot_dir() / name
-        try:
-            path.write_bytes(jpeg)
-            _last_local_save_at = now
-        except OSError:
-            return None
-        _prune_to_quota()
-        return name
+            return False
+        _last_local_save_at = now
+        return True
+
+
+def write_local(frame, contours) -> str | None:
+    """Encode and write snapshot (background worker only)."""
+    global _writes_since_prune, _last_write_error
+    ensure_dir()
+    jpeg = encode_jpeg_bytes(
+        frame,
+        contours,
+        max_width=local_max_width(),
+        quality=local_jpeg_quality(),
+        use_palette=use_palette(),
+    )
+    if not jpeg:
+        _last_write_error = "failed to encode snapshot JPEG"
+        return None
+    name = _new_filename()
+    path = snapshot_dir() / name
+    try:
+        path.write_bytes(jpeg)
+        _last_write_error = None
+    except OSError as exc:
+        _last_write_error = str(exc)
+        return None
+    with _lock:
+        _writes_since_prune += 1
+        if _writes_since_prune >= _PRUNE_EVERY_N_WRITES:
+            _writes_since_prune = 0
+            _prune_to_quota()
+    return name
 
 
 def list_snapshots() -> list[dict]:

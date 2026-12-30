@@ -11,7 +11,9 @@ Environment=PYTHONPATH=@REPO_ROOT@
 Environment=PYTHONUNBUFFERED=1
 Environment=COOKIE_FINDER_TLS_DIR=@TLS_DIR@
 EnvironmentFile=-/etc/cookie-finder/web.env
-# Bind privileged HTTP/HTTPS ports (works even if User= is added later).
+Environment=COOKIE_FINDER_USER=@WEB_OWNER@
+# Bind privileged HTTP/HTTPS ports without running the app as root.
+User=@WEB_OWNER@
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStart=@PYTHON@ -u @REPO_ROOT@/main.py --web --host @WEB_HOST@ --port @WEB_PORT@ --https-port @WEB_HTTPS_PORT@ --ssl-certfile @TLS_DIR@/cert.pem --ssl-keyfile @TLS_DIR@/key.pem
 Restart=on-failure

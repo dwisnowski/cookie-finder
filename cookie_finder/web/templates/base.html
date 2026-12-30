@@ -14,6 +14,19 @@
             } catch (e) {
                 document.documentElement.setAttribute('data-accent', 'amber');
             }
+            try {
+                if (localStorage.getItem('cookieFinder.panelMotorVisible') === 'false') {
+                    document.documentElement.classList.add('panel-motor-hidden');
+                } else {
+                    document.documentElement.classList.add('panel-motor-expanded');
+                }
+                if (localStorage.getItem('cookieFinder.panelControlsVisible') === 'false') {
+                    document.documentElement.classList.add('panel-controls-hidden');
+                }
+                if (localStorage.getItem('cookieFinder.panelSnapshotsVisible') !== 'true') {
+                    document.documentElement.classList.add('panel-snapshots-hidden');
+                }
+            } catch (e) { /* ignore */ }
         })();
     </script>
     {% block head_extra %}{% endblock %}

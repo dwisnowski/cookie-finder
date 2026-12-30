@@ -990,6 +990,7 @@ on-the-pi-web-daemon-install:
 	@echo "Ensuring TLS certs in $(TLS_DIR)..."
 	@sudo mkdir -p "$(TLS_DIR)" "$(MOTION_SNAPSHOT_DIR)"
 	@sudo chmod 700 "$(MOTION_SNAPSHOT_DIR)" 2>/dev/null || true
+	@sudo chown "$(WEB_OWNER):$(WEB_OWNER)" "$(MOTION_SNAPSHOT_DIR)" 2>/dev/null || true
 	@if [ ! -f "$(WEB_ENV_FILE)" ]; then \
 		echo "Optional motion-alert config: sudo install -m 600 /dev/null $(WEB_ENV_FILE)"; \
 		echo "  See docs/usage/motion-alerts.md and .env.example"; \
@@ -1021,6 +1022,7 @@ on-the-pi-web-daemon-install:
 		-e 's|@WEB_PORT@|$(WEB_PORT)|g' \
 		-e 's|@WEB_HTTPS_PORT@|$(WEB_HTTPS_PORT)|g' \
 		-e 's|@TLS_DIR@|$(TLS_DIR)|g' \
+		-e 's|@WEB_OWNER@|$(WEB_OWNER)|g' \
 		$(WEB_SYSTEMD_UNIT_IN) | sudo tee $(WEB_SYSTEMD_UNIT) >/dev/null
 	@sudo systemctl daemon-reload
 	@sudo systemctl enable cookie-finder-web.service

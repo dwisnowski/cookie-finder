@@ -558,14 +558,9 @@ def capture_frames(camera_id=None):
             time.sleep(0.02)
         
         except Exception as e:
-            print(f"⚠ Error reading frame: {e}")
-            if cap is not None:
-                cap.release()
-            cap = None
-            prev_frame = None
-            camera_connected = False
-            broadcast_camera_status_threadsafe()
-            time.sleep(0.5)
+            print(f"⚠ Error processing frame: {e}")
+            # Keep streaming; motion/snapshot bugs must not tear down the camera.
+            time.sleep(0.02)
     
     if cap is not None:
         cap.release()
@@ -583,15 +578,21 @@ def mjpeg_generator(jpeg_quality=65):
     """Generate MJPEG stream frames or placeholder if camera disconnected."""
     no_camera_img = create_no_camera_image()
     frame_count = 0
+    last_live_frame = None
     
     while True:
         try:
             if camera_connected:
                 frame = frame_queue.get(timeout=0.5)
+                last_live_frame = frame
             else:
                 frame = no_camera_img
+                last_live_frame = None
         except:
-            frame = no_camera_img
+            if camera_connected and last_live_frame is not None:
+                frame = last_live_frame
+            else:
+                frame = no_camera_img
         
         ret, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
         if ret:
@@ -693,6 +694,9 @@ def create_app(camera_id=None):
         control_loop = asyncio.get_running_loop()
         processor = ThermalProcessor()
         motion_alerts.init()
+        motion_alerts.set_status_broadcast_hook(
+            broadcast_motion_alerts_status_threadsafe
+        )
         
         # Gimbal requires the Rust cookie-finder-ctl daemon (Unix socket IPC).
         try:

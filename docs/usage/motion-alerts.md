@@ -53,6 +53,8 @@ Push notifications include a link to `https://cookie-finder.local/?view=motion-s
 
 Detection uses alert-specific frame differencing (not the **M** viewing mode). Tune via `COOKIE_FINDER_MOTION_ALERT_DIFF_THRESHOLD`, `MIN_AREA`, `MAX_AREA`, `MAX_BLOBS` in `web.env`.
 
+Local snapshots are encoded on a **background thread** (default max width **480** px) so the live MJPEG feed stays smooth on the Pi. The stream holds the last good frame briefly if processing falls behind instead of flashing “Camera Disconnected”.
+
 ## Deploy Worker from dev machine
 
 One-shot (deploy Worker, create local `data/motion-sync.env`, copy to Pi, load on web restart):

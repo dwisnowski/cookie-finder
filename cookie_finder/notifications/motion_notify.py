@@ -150,8 +150,16 @@ def _notify_worker(webhook: str, secret: str, payload: dict) -> None:
     _urlopen(req)
 
 
-def maybe_notify(frame, contours) -> bool:
-    """Send push if debounce elapsed. Returns True if HTTP send attempted and succeeded."""
+def notify_allowed_now() -> bool:
+    if not is_configured():
+        return False
+    now = time.monotonic()
+    with _lock:
+        return now - _last_push_at >= push_cooldown_sec()
+
+
+def send_notify(frame, contours) -> bool:
+    """Send push (background worker). Assumes cooldown already checked."""
     global _last_push_at, _last_notify_error
     if not is_configured() or not contours:
         return False

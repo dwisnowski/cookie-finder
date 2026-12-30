@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from cookie_finder.camera.processor import ThermalProcessor
-from cookie_finder.notifications import motion_notify, motion_snapshot_archive
+from cookie_finder.notifications import motion_notify, motion_snapshot_archive, motion_worker
 
 _ARMED_FILE = Path(
     os.environ.get(
@@ -23,6 +23,8 @@ _state_lock = threading.Lock()
 _armed: bool | None = None
 _last_qualifying_at = 0.0
 _motion_active = False
+_last_broadcast_active = False
+_status_broadcast = None
 
 _SYNC_ENV_KEYS = frozenset(
     {
@@ -41,10 +43,18 @@ _SYNC_ENV_KEYS = frozenset(
 )
 
 
+def set_status_broadcast_hook(callback) -> None:
+    global _status_broadcast
+    _status_broadcast = callback
+
+
+def request_status_broadcast() -> None:
+    if _status_broadcast:
+        _status_broadcast()
+
+
 def _load_optional_sync_env() -> None:
-    """Load Mac-synced data/motion-sync.env when /etc/cookie-finder/web.env has no motion vars."""
-    if motion_notify.is_configured():
-        return
+    """Load Mac-synced data/motion-sync.env keys missing from the process environment."""
     roots: list[Path] = []
     repo = os.environ.get("COOKIE_FINDER_REPO", "").strip()
     if repo:
@@ -173,15 +183,35 @@ def motion_active() -> bool:
         return _motion_active
 
 
+def _prepare_snapshot_dir() -> None:
+    """Use repo data/motion-snapshots if /var/lib path is not writable (common before chown)."""
+    path = motion_snapshot_archive.snapshot_dir()
+    try:
+        motion_snapshot_archive.ensure_dir()
+        probe = path / ".write-probe"
+        probe.write_bytes(b"x")
+        probe.unlink(missing_ok=True)
+    except OSError:
+        fallback = (
+            Path(os.environ.get("COOKIE_FINDER_REPO", "")).resolve()
+            if os.environ.get("COOKIE_FINDER_REPO", "").strip()
+            else Path.cwd()
+        ) / "data" / "motion-snapshots"
+        fallback.mkdir(parents=True, exist_ok=True)
+        os.environ["COOKIE_FINDER_MOTION_SNAPSHOT_DIR"] = str(fallback)
+        motion_snapshot_archive.ensure_dir()
+
+
 def init() -> None:
     _load_optional_sync_env()
-    motion_snapshot_archive.ensure_dir()
+    _prepare_snapshot_dir()
+    motion_worker.start()
     is_armed()
 
 
 def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
     """Run alert detection, local archive, and push notify."""
-    global _last_qualifying_at, _motion_active
+    global _last_qualifying_at, _motion_active, _last_broadcast_active
 
     if prev_frame is None:
         return
@@ -190,6 +220,10 @@ def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
         with _state_lock:
             _last_qualifying_at = 0.0
             _motion_active = False
+        if _last_broadcast_active:
+            _last_broadcast_active = False
+            if _status_broadcast:
+                _status_broadcast()
         return
 
     params = detection_params()
@@ -206,10 +240,15 @@ def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
         )
         active = _motion_active
 
-    if active:
-        motion_snapshot_archive.maybe_save_local(frame, contours, True)
-    if qualifies:
-        motion_notify.maybe_notify(frame, contours)
+    if active != _last_broadcast_active:
+        _last_broadcast_active = active
+        if _status_broadcast:
+            _status_broadcast()
+
+    save_local = active and motion_snapshot_archive.try_claim_local_save_slot()
+    do_notify = qualifies and motion_notify.notify_allowed_now()
+    if save_local or do_notify:
+        motion_worker.enqueue(frame, contours, save_local=save_local, notify=do_notify)
 
 
 def status_dict() -> dict:
@@ -223,6 +262,7 @@ def status_dict() -> dict:
         "cooldown_sec": motion_notify.push_cooldown_sec(),
         "click_url": motion_notify.click_url(),
         "last_notify_error": motion_notify.last_notify_error(),
+        "last_snapshot_error": motion_snapshot_archive.last_write_error(),
         "ntfy_topic": ntfy_topic or None,
         "storage": storage,
     }

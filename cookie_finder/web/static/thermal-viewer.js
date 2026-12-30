@@ -76,6 +76,11 @@ const UI_INVERT_STORAGE_KEY = 'cookieFinder.uiMotorInvert';
 const ACCENT_THEME_STORAGE_KEY = 'cookieFinder.accentTheme';
 const ACCENT_THEMES = ['amber', 'ember', 'magma', 'gold', 'cyan', 'teal', 'signal', 'violet'];
 const ACCENT_THEME_DEFAULT = 'amber';
+const PANEL_MOTOR_VISIBLE_KEY = 'cookieFinder.panelMotorVisible';
+const PANEL_CONTROLS_VISIBLE_KEY = 'cookieFinder.panelControlsVisible';
+const PANEL_SNAPSHOTS_VISIBLE_KEY = 'cookieFinder.panelSnapshotsVisible';
+const LAYOUT_COL_MOTOR = '280px';
+const LAYOUT_COL_SIDE = '320px';
 
 function getStoredAccentTheme() {
     try {
@@ -111,6 +116,152 @@ function syncAccentSwatches(activeId) {
     });
 }
 
+function isPanelMotorVisible() {
+    return !document.documentElement.classList.contains('panel-motor-hidden');
+}
+
+function isPanelControlsVisible() {
+    return !document.documentElement.classList.contains('panel-controls-hidden');
+}
+
+function isPanelSnapshotsVisible() {
+    return !document.documentElement.classList.contains('panel-snapshots-hidden');
+}
+
+function syncMainLayoutGrid() {
+    const container = document.querySelector('.container');
+    if (!container) return;
+    const wide = window.matchMedia('(min-width: 1201px)').matches;
+    const mid = window.matchMedia('(min-width: 769px) and (max-width: 1200px)').matches;
+    const cols = [];
+    if (wide) {
+        if (isPanelMotorVisible()) cols.push(LAYOUT_COL_MOTOR);
+        cols.push('minmax(0, 1fr)');
+        if (isPanelControlsVisible()) cols.push(LAYOUT_COL_SIDE);
+        if (isPanelSnapshotsVisible()) cols.push(LAYOUT_COL_SIDE);
+    } else if (mid) {
+        cols.push('minmax(0, 1fr)');
+        if (isPanelControlsVisible()) cols.push(LAYOUT_COL_SIDE);
+        if (isPanelSnapshotsVisible()) cols.push(LAYOUT_COL_SIDE);
+    } else {
+        container.style.gridTemplateColumns = '';
+        return;
+    }
+    container.style.gridTemplateColumns = cols.length ? cols.join(' ') : 'minmax(0, 1fr)';
+}
+
+function setPanelMotorVisible(visible, { persist = true } = {}) {
+    document.documentElement.classList.toggle('panel-motor-hidden', !visible);
+    document.documentElement.classList.toggle('panel-motor-expanded', visible);
+    if (persist) {
+        try {
+            localStorage.setItem(PANEL_MOTOR_VISIBLE_KEY, visible ? 'true' : 'false');
+        } catch (e) {
+            /* ignore */
+        }
+    }
+    syncPanelToggleButtons();
+    syncMainLayoutGrid();
+}
+
+function setPanelControlsVisible(visible, { persist = true } = {}) {
+    document.documentElement.classList.toggle('panel-controls-hidden', !visible);
+    if (persist) {
+        try {
+            localStorage.setItem(PANEL_CONTROLS_VISIBLE_KEY, visible ? 'true' : 'false');
+        } catch (e) {
+            /* ignore */
+        }
+    }
+    syncPanelToggleButtons();
+    syncMainLayoutGrid();
+}
+
+function setPanelSnapshotsVisible(visible, { persist = true } = {}) {
+    document.documentElement.classList.toggle('panel-snapshots-hidden', !visible);
+    if (persist) {
+        try {
+            localStorage.setItem(PANEL_SNAPSHOTS_VISIBLE_KEY, visible ? 'true' : 'false');
+        } catch (e) {
+            /* ignore */
+        }
+    }
+    syncPanelToggleButtons();
+    syncMainLayoutGrid();
+    syncMotionSnapshotsPolling();
+    if (visible) refreshMotionSnapshotsGallery();
+}
+
+function syncPanelToggleButtons() {
+    const motorBtn = document.getElementById('btn_toggle_motor');
+    const controlsBtn = document.getElementById('btn_toggle_controls');
+    const snapshotsBtn = document.getElementById('btn_toggle_snapshots');
+    const motorVis = isPanelMotorVisible();
+    const controlsVis = isPanelControlsVisible();
+    const snapshotsVis = isPanelSnapshotsVisible();
+    if (motorBtn) {
+        motorBtn.setAttribute('aria-pressed', motorVis ? 'true' : 'false');
+        motorBtn.title = motorVis ? 'Hide motor panel' : 'Show motor panel';
+        motorBtn.classList.toggle('header-help-active', motorVis);
+    }
+    if (controlsBtn) {
+        controlsBtn.setAttribute('aria-pressed', controlsVis ? 'true' : 'false');
+        controlsBtn.title = controlsVis ? 'Hide detection controls' : 'Show detection controls';
+        controlsBtn.classList.toggle('header-help-active', controlsVis);
+    }
+    if (snapshotsBtn) {
+        snapshotsBtn.setAttribute('aria-pressed', snapshotsVis ? 'true' : 'false');
+        snapshotsBtn.title = snapshotsVis ? 'Hide motion snapshots' : 'Show motion snapshots';
+        snapshotsBtn.classList.toggle('header-help-active', snapshotsVis);
+    }
+}
+
+function initPanelVisibilityControls() {
+    syncPanelToggleButtons();
+    syncMainLayoutGrid();
+    window.addEventListener('resize', syncMainLayoutGrid);
+    const motorBtn = document.getElementById('btn_toggle_motor');
+    const controlsBtn = document.getElementById('btn_toggle_controls');
+    const snapshotsBtn = document.getElementById('btn_toggle_snapshots');
+    if (motorBtn) {
+        motorBtn.addEventListener('click', () => {
+            setPanelMotorVisible(!isPanelMotorVisible());
+        });
+    }
+    if (controlsBtn) {
+        controlsBtn.addEventListener('click', () => {
+            setPanelControlsVisible(!isPanelControlsVisible());
+        });
+    }
+    if (snapshotsBtn) {
+        snapshotsBtn.addEventListener('click', () => {
+            setPanelSnapshotsVisible(!isPanelSnapshotsVisible());
+        });
+    }
+    const hideMotorPanelBtn = document.getElementById('btn_hide_panel_motor');
+    if (hideMotorPanelBtn) {
+        hideMotorPanelBtn.addEventListener('click', () => {
+            setPanelMotorVisible(false);
+        });
+    }
+    const hideSnapshotsPanelBtn = document.getElementById('btn_hide_panel_snapshots');
+    if (hideSnapshotsPanelBtn) {
+        hideSnapshotsPanelBtn.addEventListener('click', () => {
+            setPanelSnapshotsVisible(false);
+        });
+    }
+}
+
+(function applyInitialMotorPanelExpandedClass() {
+    try {
+        if (localStorage.getItem(PANEL_MOTOR_VISIBLE_KEY) !== 'false') {
+            document.documentElement.classList.add('panel-motor-expanded');
+        }
+    } catch (e) {
+        /* ignore */
+    }
+})();
+
 function initAccentThemeControls() {
     applyAccentTheme(getStoredAccentTheme(), { persist: false });
     const grid = document.getElementById('accentSwatchGrid');
@@ -123,6 +274,7 @@ function initAccentThemeControls() {
 }
 
 initAccentThemeControls();
+initPanelVisibilityControls();
 
 let currentPreset = 'normal';
 const gamepadPresets = {
@@ -187,6 +339,13 @@ let motionAlertsToggleBusy = false;
 let motionSnapshotsList = [];
 let motionLightboxName = null;
 let motionSnapshotsPollTimer = null;
+let motionSnapshotsLastKnownCount = -1;
+
+const MOTION_SNAPSHOT_GALLERY_TARGETS = [
+    { gridId: 'motionSnapshotsGrid', emptyId: 'motionSnapshotsEmpty' },
+    { gridId: 'motionSnapshotsPanelGrid', emptyId: 'motionSnapshotsPanelEmpty' },
+];
+
 let bluetoothConnectedDevices = [];
 
 function isMobilePortrait() {
@@ -1057,6 +1216,8 @@ function updateMotionAlertsToggle() {
             hint.textContent = 'On the Pi: make on-the-mac-pi-sync-motion-alerts (Mac) or set webhook + secret in /etc/cookie-finder/web.env, then restart the web service.';
         } else if (motionAlertsStatus.last_notify_error) {
             hint.textContent = `Last notify error: ${motionAlertsStatus.last_notify_error}`;
+        } else if (motionAlertsStatus.last_snapshot_error) {
+            hint.textContent = `Last snapshot error: ${motionAlertsStatus.last_snapshot_error}`;
         } else {
             const topic = motionAlertsStatus.ntfy_topic
                 ? ` Subscribe in ntfy to topic “${motionAlertsStatus.ntfy_topic}”.`
@@ -1084,13 +1245,29 @@ function updateMotionAlertsStorageLines() {
     }
 }
 
+function updateVideoMotionOutline() {
+    const frame = document.getElementById('videoStreamFrame');
+    if (!frame) return;
+    const storage = motionAlertsStatus.storage || {};
+    const recording = !!motionAlertsStatus.armed && !!storage.motion_active;
+    frame.classList.toggle('motion-recording', recording);
+}
+
 function applyMotionAlertsStatus(data) {
+    const prevCount = motionAlertsLastKnownCount;
     motionAlertsStatus = Object.assign({}, motionAlertsStatus, data || {});
     if (data && data.storage) {
         motionAlertsStatus.storage = Object.assign({}, data.storage);
     }
+    const storage = motionAlertsStatus.storage || {};
+    const count = storage.snapshots_file_count ?? 0;
+    if (prevCount >= 0 && count > prevCount) {
+        refreshMotionSnapshotsGallery();
+    }
+    motionSnapshotsLastKnownCount = count;
     updateMotionAlertsBadge();
     updateMotionAlertsToggle();
+    updateVideoMotionOutline();
 }
 
 function refreshMotionAlertsStatus() {
@@ -1127,36 +1304,39 @@ async function setMotionAlertsArmed(wantOn) {
 const motionSnapshotsOverlay = document.getElementById('motionSnapshotsOverlay');
 const motionSnapshotLightbox = document.getElementById('motionSnapshotLightbox');
 
+function motionSnapshotsPollingNeeded() {
+    const modalOpen = motionSnapshotsOverlay && motionSnapshotsOverlay.classList.contains('active');
+    return modalOpen || isPanelSnapshotsVisible();
+}
+
+function syncMotionSnapshotsPolling() {
+    if (motionSnapshotsPollingNeeded()) {
+        if (!motionSnapshotsPollTimer) {
+            refreshMotionSnapshotsGallery();
+            motionSnapshotsPollTimer = setInterval(refreshMotionSnapshotsGallery, 3000);
+        }
+    } else if (motionSnapshotsPollTimer) {
+        clearInterval(motionSnapshotsPollTimer);
+        motionSnapshotsPollTimer = null;
+    }
+}
+
 function openMotionSnapshotsModal() {
     if (motionSnapshotsOverlay) motionSnapshotsOverlay.classList.add('active');
-    refreshMotionSnapshotsGallery();
-    if (motionSnapshotsPollTimer) clearInterval(motionSnapshotsPollTimer);
-    motionSnapshotsPollTimer = setInterval(refreshMotionSnapshotsGallery, 5000);
+    syncMotionSnapshotsPolling();
 }
 
 function closeMotionSnapshotsModal() {
     if (motionSnapshotsOverlay) motionSnapshotsOverlay.classList.remove('active');
-    if (motionSnapshotsPollTimer) {
-        clearInterval(motionSnapshotsPollTimer);
-        motionSnapshotsPollTimer = null;
-    }
+    syncMotionSnapshotsPolling();
     closeMotionLightbox();
 }
 
-async function refreshMotionSnapshotsGallery() {
-    const grid = document.getElementById('motionSnapshotsGrid');
-    const empty = document.getElementById('motionSnapshotsEmpty');
+function renderMotionSnapshotsGallery(grid, empty, list) {
     if (!grid) return;
-    try {
-        const resp = await fetch('/motion-alerts/snapshots');
-        const list = await resp.json();
-        motionSnapshotsList = Array.isArray(list) ? list : [];
-    } catch {
-        motionSnapshotsList = [];
-    }
     grid.innerHTML = '';
-    if (empty) empty.hidden = motionSnapshotsList.length > 0;
-    motionSnapshotsList.forEach((item) => {
+    if (empty) empty.hidden = list.length > 0;
+    list.forEach((item) => {
         const tile = document.createElement('div');
         tile.className = 'motion-snapshot-tile';
         const img = document.createElement('img');
@@ -1176,6 +1356,27 @@ async function refreshMotionSnapshotsGallery() {
         tile.appendChild(img);
         tile.appendChild(del);
         grid.appendChild(tile);
+    });
+}
+
+async function refreshMotionSnapshotsGallery() {
+    const hasTarget = MOTION_SNAPSHOT_GALLERY_TARGETS.some(
+        (t) => document.getElementById(t.gridId),
+    );
+    if (!hasTarget) return;
+    try {
+        const resp = await fetch('/motion-alerts/snapshots');
+        const list = await resp.json();
+        motionSnapshotsList = Array.isArray(list) ? list : [];
+    } catch {
+        motionSnapshotsList = [];
+    }
+    MOTION_SNAPSHOT_GALLERY_TARGETS.forEach((t) => {
+        renderMotionSnapshotsGallery(
+            document.getElementById(t.gridId),
+            document.getElementById(t.emptyId),
+            motionSnapshotsList,
+        );
     });
     refreshMotionAlertsStatus();
 }
@@ -2094,6 +2295,14 @@ const btnMotionSnapshotsClear = document.getElementById('btn_motion_snapshots_cl
 if (btnMotionSnapshotsClear) {
     btnMotionSnapshotsClear.addEventListener('click', clearAllMotionSnapshots);
 }
+const btnMotionSnapshotsPanelRefresh = document.getElementById('btn_motion_snapshots_panel_refresh');
+if (btnMotionSnapshotsPanelRefresh) {
+    btnMotionSnapshotsPanelRefresh.addEventListener('click', refreshMotionSnapshotsGallery);
+}
+const btnMotionSnapshotsPanelClear = document.getElementById('btn_motion_snapshots_panel_clear');
+if (btnMotionSnapshotsPanelClear) {
+    btnMotionSnapshotsPanelClear.addEventListener('click', clearAllMotionSnapshots);
+}
 const closeMotionLightboxBtn = document.getElementById('closeMotionLightboxBtn');
 if (closeMotionLightboxBtn) closeMotionLightboxBtn.addEventListener('click', closeMotionLightbox);
 if (motionSnapshotLightbox) {
@@ -2136,11 +2345,14 @@ setInterval(refreshMotionAlertsStatus, 5000);
 try {
     const motionViewParam = new URLSearchParams(window.location.search).get('view');
     if (motionViewParam === 'motion-snapshots') {
+        setPanelSnapshotsVisible(true);
         openMotionSnapshotsModal();
     }
 } catch (_) {
     /* ignore */
 }
+
+syncMotionSnapshotsPolling();
 
 // Help modal
 const helpOverlay = document.getElementById('helpOverlay');
