@@ -65,11 +65,11 @@ export default {
       return new Response("NTFY_TOPIC not configured", { status: 500 });
     }
 
+    const attachThumbnails = env.NTFY_ATTACH_THUMBNAILS === "1";
     const headers = {
       Title: "Cookie Finder",
       Message: message,
       Tags: "mouse,warning",
-      Attach: filename,
       Priority: "high",
     };
     if (clickUrl) {
@@ -80,10 +80,16 @@ export default {
       headers.Authorization = `Bearer ${env.NTFY_TOKEN}`;
     }
 
+  let ntfyBody = message;
+  if (attachThumbnails) {
+      headers.Filename = filename;
+      ntfyBody = jpegBytes;
+    }
+
     const ntfyResp = await fetch(`${ntfyBase}/${topic}`, {
       method: "POST",
       headers,
-      body: jpegBytes,
+      body: ntfyBody,
     });
 
     if (!ntfyResp.ok) {

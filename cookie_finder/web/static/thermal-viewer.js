@@ -1054,11 +1054,14 @@ function updateMotionAlertsToggle() {
     }
     if (hint) {
         if (!motionAlertsStatus.configured) {
-            hint.textContent = 'Set COOKIE_FINDER_MOTION_ALERT_WEBHOOK and COOKIE_FINDER_MOTION_ALERT_SECRET in /etc/cookie-finder/web.env and restart the web service.';
+            hint.textContent = 'On the Pi: make on-the-mac-pi-sync-motion-alerts (Mac) or set webhook + secret in /etc/cookie-finder/web.env, then restart the web service.';
         } else if (motionAlertsStatus.last_notify_error) {
             hint.textContent = `Last notify error: ${motionAlertsStatus.last_notify_error}`;
         } else {
-            hint.textContent = `Push debounce: ${motionAlertsStatus.cooldown_sec || 30}s. iPhone opens ${motionAlertsStatus.click_url || 'the gallery'} from the notification.`;
+            const topic = motionAlertsStatus.ntfy_topic
+                ? ` Subscribe in ntfy to topic “${motionAlertsStatus.ntfy_topic}”.`
+                : '';
+            hint.textContent = `Push debounce: ${motionAlertsStatus.cooldown_sec || 30}s.${topic} Tap notification → ${motionAlertsStatus.click_url || 'gallery'}.`;
         }
     }
     updateMotionAlertsStorageLines();

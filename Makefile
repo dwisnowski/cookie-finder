@@ -51,6 +51,10 @@ CLOCK_FIX_SCRIPT_SRC := $(CURDIR)/scripts/fix-pi-clock.sh
 CLOCK_FIX_SCRIPT_REPO := $(HOME)/cookie-finder/scripts/fix-pi-clock.sh
 CLOUDFLARE_INSTALL_SCRIPT_SRC := $(CURDIR)/scripts/install-cloudflare-env-on-pi.sh
 CLOUDFLARE_INSTALL_SCRIPT_REPO := $(HOME)/cookie-finder/scripts/install-cloudflare-env-on-pi.sh
+MOTION_SYNC_FILE := $(CURDIR)/data/motion-sync.env
+MOTION_NOTIFY_WEBHOOK ?= https://cookie-finder-motion-notify.dwisnows.workers.dev/notify
+MOTION_INSTALL_SCRIPT_SRC := $(CURDIR)/scripts/install-motion-env-on-pi.sh
+MOTION_INSTALL_SCRIPT_REPO := $(HOME)/cookie-finder/scripts/install-motion-env-on-pi.sh
 CLOUDFLARE_SYNC_FILE := data/cloudflare-sync.env
 WEB_PYTHON      ?= $(CURDIR)/.venv/bin/python
 WEB_HOST        ?= 0.0.0.0
@@ -599,6 +603,7 @@ on-the-mac-help:
 	@echo "  make on-the-mac-run-with-rust              Deploy + daemon + web server on Pi"
 	@echo "  make on-the-mac-pi-sync                    rsync to Pi (excludes .env secrets)"
 	@echo "  make on-the-mac-pi-sync-cloudflare         Push .env tunnel token → Pi (/etc/cloudflared)"
+	@echo "  make on-the-mac-pi-sync-motion-alerts      Deploy motion Worker + Pi web.env"
 	@echo "  make on-the-mac-pi-web-restart             sync + restart web service on Pi"
 	@echo "  (Pi systemd daemon: make on-the-pi-rust-daemon — not the rust-daemon alias)"
 	@echo ""
@@ -712,6 +717,42 @@ on-the-pi-install-cloudflare-env:
 		echo "  sudo /bin/bash $(CLOUDFLARE_INSTALL_SCRIPT_REPO)"; \
 		echo ""; \
 		sudo /bin/bash "$(CLOUDFLARE_INSTALL_SCRIPT_REPO)"; \
+	}
+
+.PHONY: on-the-mac-pi-sync-motion-alerts on-the-pi-install-motion-env
+on-the-mac-pi-sync-motion-alerts: deploy-motion-notify-worker
+	@mkdir -p data
+	@if [ ! -f "$(MOTION_SYNC_FILE)" ]; then \
+		SECRET=$$(openssl rand -hex 32); \
+		TOPIC="cookie-finder-motion-$$(openssl rand -hex 6)"; \
+		umask 077; printf '%s\n' \
+			"COOKIE_FINDER_MOTION_ALERT_WEBHOOK=$(MOTION_NOTIFY_WEBHOOK)" \
+			"COOKIE_FINDER_MOTION_ALERT_SECRET=$$SECRET" \
+			"COOKIE_FINDER_PUBLIC_APP_URL=https://cookie-finder.local" \
+			"NTFY_TOPIC=$$TOPIC" \
+			> "$(MOTION_SYNC_FILE)"; \
+		printf '%s' "$$SECRET" | (cd $(CURDIR)/cloudflare/motion-notify && npx wrangler secret put PI_WEBHOOK_SECRET); \
+		printf '%s' "$$TOPIC" | (cd $(CURDIR)/cloudflare/motion-notify && npx wrangler secret put NTFY_TOPIC); \
+		echo "Created $(MOTION_SYNC_FILE) (local only — gitignored)"; \
+		echo "Subscribe in ntfy app to topic: $$TOPIC"; \
+	else \
+		echo "Using existing $(MOTION_SYNC_FILE) (delete to regenerate secrets)"; \
+	fi
+	@ssh $(PI_SSH_HOST) 'mkdir -p ~/cookie-finder/data'
+	scp $(MOTION_INSTALL_SCRIPT_SRC) $(PI_SSH_HOST):~/cookie-finder/scripts/install-motion-env-on-pi.sh
+	scp $(MOTION_SYNC_FILE) $(PI_SSH_HOST):~/cookie-finder/data/motion-sync.env
+	@ssh $(PI_SSH_HOST) 'chmod 600 ~/cookie-finder/data/motion-sync.env && chmod +x ~/cookie-finder/scripts/install-motion-env-on-pi.sh'
+	rsync -avz $(PI_RSYNC_EXCLUDES) $(CURDIR)/Makefile $(PI_SSH_HOST):~/cookie-finder/
+	@ssh $(PI_SSH_HOST) 'cd ~/cookie-finder && make on-the-pi-install-motion-env'
+
+on-the-pi-install-motion-env:
+	@test -f "$(MOTION_INSTALL_SCRIPT_SRC)" || { echo "missing $(MOTION_INSTALL_SCRIPT_SRC)"; exit 1; }
+	@sudo -n /bin/bash "$(MOTION_INSTALL_SCRIPT_REPO)" 2>/dev/null || { \
+		echo ""; \
+		echo "sudo password required once (or run make on-the-pi-init-web-sudoers for passwordless installs)."; \
+		echo "  sudo /bin/bash $(MOTION_INSTALL_SCRIPT_REPO)"; \
+		echo ""; \
+		sudo /bin/bash "$(MOTION_INSTALL_SCRIPT_REPO)"; \
 	}
 
 # =============================================================================
@@ -1009,6 +1050,7 @@ _install-web-sudoers:
 		"$(WEB_OWNER) ALL=(root) NOPASSWD: $$TEE_BIN $(WEB_SYSTEMD_UNIT)" \
 		"$(WEB_OWNER) ALL=(root) NOPASSWD: /bin/bash $(CLOCK_FIX_SCRIPT_REPO)" \
 		"$(WEB_OWNER) ALL=(root) NOPASSWD: /bin/bash $(CLOUDFLARE_INSTALL_SCRIPT_REPO)" \
+		"$(WEB_OWNER) ALL=(root) NOPASSWD: /bin/bash $(MOTION_INSTALL_SCRIPT_REPO)" \
 		| sudo tee "$(WEB_SUDOERS)" >/dev/null; \
 	sudo chmod 440 "$(WEB_SUDOERS)"; \
 	sudo visudo -cf "$(WEB_SUDOERS)"

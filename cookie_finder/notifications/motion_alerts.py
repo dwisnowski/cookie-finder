@@ -24,6 +24,56 @@ _armed: bool | None = None
 _last_qualifying_at = 0.0
 _motion_active = False
 
+_SYNC_ENV_KEYS = frozenset(
+    {
+        "COOKIE_FINDER_MOTION_ALERT_WEBHOOK",
+        "COOKIE_FINDER_MOTION_ALERT_SECRET",
+        "COOKIE_FINDER_PUBLIC_APP_URL",
+        "COOKIE_FINDER_MOTION_SNAPSHOT_MAX_BYTES",
+        "COOKIE_FINDER_MOTION_SNAPSHOT_DIR",
+        "COOKIE_FINDER_MOTION_ALERT_COOLDOWN_SEC",
+        "NTFY_TOPIC",
+        "COOKIE_FINDER_MOTION_ALERT_NTFY_DIRECT",
+        "COOKIE_FINDER_MOTION_ALERT_NTFY_ATTACH",
+        "COOKIE_FINDER_MOTION_ALERT_NTFY_BASE",
+        "COOKIE_FINDER_MOTION_ALERT_NTFY_TOKEN",
+    }
+)
+
+
+def _load_optional_sync_env() -> None:
+    """Load Mac-synced data/motion-sync.env when /etc/cookie-finder/web.env has no motion vars."""
+    if motion_notify.is_configured():
+        return
+    roots: list[Path] = []
+    repo = os.environ.get("COOKIE_FINDER_REPO", "").strip()
+    if repo:
+        roots.append(Path(repo))
+    roots.append(Path.cwd())
+    seen: set[Path] = set()
+    for root in roots:
+        root = root.resolve()
+        if root in seen:
+            continue
+        seen.add(root)
+        path = root / "data" / "motion-sync.env"
+        if not path.is_file():
+            continue
+        try:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                key, _, val = line.partition("=")
+                key = key.strip()
+                if key not in _SYNC_ENV_KEYS or not val.strip():
+                    continue
+                if not os.environ.get(key, "").strip():
+                    os.environ[key] = val.strip()
+        except OSError:
+            pass
+        break
+
 
 def _env_int(name: str, default: int) -> int:
     raw = os.environ.get(name, "").strip()
@@ -124,6 +174,7 @@ def motion_active() -> bool:
 
 
 def init() -> None:
+    _load_optional_sync_env()
     motion_snapshot_archive.ensure_dir()
     is_armed()
 
@@ -132,11 +183,13 @@ def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
     """Run alert detection, local archive, and push notify."""
     global _last_qualifying_at, _motion_active
 
-    if not is_armed() or prev_frame is None:
+    if prev_frame is None:
+        return
+
+    if not is_armed():
         with _state_lock:
-            if not armed_toggle_state():
-                _last_qualifying_at = 0.0
-                _motion_active = False
+            _last_qualifying_at = 0.0
+            _motion_active = False
         return
 
     params = detection_params()
@@ -162,6 +215,7 @@ def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
 def status_dict() -> dict:
     storage = motion_snapshot_archive.storage_stats()
     storage["motion_active"] = motion_active()
+    ntfy_topic = os.environ.get("NTFY_TOPIC", "").strip()
     return {
         "armed": armed_toggle_state(),
         "active": is_armed(),
@@ -169,5 +223,6 @@ def status_dict() -> dict:
         "cooldown_sec": motion_notify.push_cooldown_sec(),
         "click_url": motion_notify.click_url(),
         "last_notify_error": motion_notify.last_notify_error(),
+        "ntfy_topic": ntfy_topic or None,
         "storage": storage,
     }

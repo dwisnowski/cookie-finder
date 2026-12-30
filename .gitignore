@@ -37,6 +37,9 @@ cookie_finder_rust/target/
 # Runtime state written by software-update oneshot / web UI
 data/
 
+# Wrangler local deploy cache
+**/.wrangler/
+
 # macOS AppleDouble metadata
 ._*
 

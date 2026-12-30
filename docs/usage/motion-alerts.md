@@ -1,6 +1,6 @@
 # Motion alerts and snapshot archive
 
-Detect small movement (e.g. a mouse in an empty thermal scene), save JPEGs on the Pi while motion continues, and send iPhone push notifications via [ntfy](https://ntfy.sh) (through a small Cloudflare Worker).
+Detect small movement (e.g. a mouse in an empty thermal scene), save JPEGs on the Pi while motion continues, and send iPhone push notifications via [ntfy](https://ntfy.sh). By default the Pi posts **directly** to ntfy (text + tap-to-open link) using `NTFY_TOPIC` from `data/motion-sync.env`; the Cloudflare Worker is optional.
 
 ## Prerequisites
 
@@ -22,7 +22,12 @@ COOKIE_FINDER_MOTION_ALERT_COOLDOWN_SEC=30
 COOKIE_FINDER_MOTION_ALERT_DEFAULT_ARMED=0
 COOKIE_FINDER_PUBLIC_APP_URL=https://cookie-finder.local
 COOKIE_FINDER_MOTION_SNAPSHOT_MAX_BYTES=20971520
+NTFY_TOPIC=your-private-topic   # direct push from Pi (recommended)
+# COOKIE_FINDER_MOTION_ALERT_NTFY_DIRECT=1   # default on when NTFY_TOPIC set
+# COOKIE_FINDER_MOTION_ALERT_NTFY_ATTACH=1     # JPEG in push (uses ntfy attachment quota)
 ```
+
+With `make on-the-mac-pi-sync-motion-alerts`, the same keys live in `~/cookie-finder/data/motion-sync.env` and are loaded automatically if motion vars are missing from `web.env`.
 
 Restart after changes:
 
@@ -49,6 +54,16 @@ Push notifications include a link to `https://cookie-finder.local/?view=motion-s
 Detection uses alert-specific frame differencing (not the **M** viewing mode). Tune via `COOKIE_FINDER_MOTION_ALERT_DIFF_THRESHOLD`, `MIN_AREA`, `MAX_AREA`, `MAX_BLOBS` in `web.env`.
 
 ## Deploy Worker from dev machine
+
+One-shot (deploy Worker, create local `data/motion-sync.env`, copy to Pi, load on web restart):
+
+```bash
+make on-the-mac-pi-sync-motion-alerts
+```
+
+If sudo on the Pi is available once, this also merges into `/etc/cookie-finder/web.env`. Otherwise the web app reads `~/cookie-finder/data/motion-sync.env` automatically when motion vars are not in `web.env`.
+
+Worker only:
 
 ```bash
 make deploy-motion-notify-worker
