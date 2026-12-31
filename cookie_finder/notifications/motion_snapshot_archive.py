@@ -137,6 +137,19 @@ def use_palette() -> bool:
     return _env_flag("COOKIE_FINDER_MOTION_ALERT_SNAPSHOT_PALETTE", True)
 
 
+def apply_service_ownership(path: Path) -> None:
+    """When the web unit runs as root, keep snapshot paths usable by WEB_OWNER."""
+    if os.geteuid() != 0:
+        return
+    own = _service_owner_uid_gid()
+    if not own:
+        return
+    try:
+        os.chown(path, own[0], own[1])
+    except OSError:
+        pass
+
+
 def _service_owner_uid_gid() -> tuple[int, int] | None:
     name = os.environ.get("COOKIE_FINDER_USER", "cookie").strip() or "cookie"
     try:

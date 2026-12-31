@@ -57,7 +57,7 @@ Set `COOKIE_FINDER_MOTION_BURST_RECORDING=1` in `web.env` (replaces the 5s JPEG 
 
 | Event | Action |
 |--------|--------|
-| Motion session starts | Begin staging frames at **2 fps** (configurable) on a background worker |
+| Motion session starts | Begin staging frames at **9 fps** default (configurable) on a background worker |
 | Motion session ends (idle timeout) | Publish one burst folder: frame JPEGs, optional `playback.mp4` via **ffmpeg**, frame-step review in the gallery |
 | Safety | `COOKIE_FINDER_MOTION_BURST_MAX_FRAMES` (default 90) caps load on the Pi |
 

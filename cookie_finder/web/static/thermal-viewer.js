@@ -339,6 +339,7 @@ let motionAlertsStatus = {
     storage: {},
 };
 let motionAlertsToggleBusy = false;
+let motionBurstToggleBusy = false;
 let motionSnapshotsList = [];
 let motionLightboxName = null;
 let motionBurstReviewId = null;
@@ -1370,13 +1371,68 @@ function updateMotionAlertsToggle() {
                 : '';
             const burst = motionAlertsStatus.burst_recording;
             const burstLine = burst && burst.enabled
-                ? ` Experimental burst recording: ${burst.fps || 2} fps while motion lasts, then one replay clip.`
+                ? ` Experimental burst recording: ${burst.fps || 9} fps while motion lasts, then one replay clip.`
                 : '';
             hint.textContent = `Push debounce: ${motionAlertsStatus.cooldown_sec || 30}s.${burstLine}${topic} Tap notification → ${motionAlertsStatus.click_url || 'gallery'}.`;
         }
     }
     updateMotionAlertsStorageLines();
     updateMotionSnapshotQuotaUI();
+    updateMotionBurstToggle();
+}
+
+function updateMotionBurstToggle() {
+    const toggle = document.getElementById('toggle_motion_burst_recording');
+    const label = document.getElementById('motionBurstToggleLabel');
+    const hint = document.getElementById('motionBurstToggleHint');
+    const burst = motionAlertsStatus.burst_recording || {};
+    if (!toggle) return;
+
+    toggle.checked = !!burst.enabled;
+    toggle.disabled = motionBurstToggleBusy;
+
+    if (label) {
+        if (motionBurstToggleBusy) {
+            label.textContent = burst.enabled ? 'Turning off…' : 'Turning on…';
+        } else if (burst.enabled) {
+            label.textContent = 'Experimental burst clips (on)';
+        } else {
+            label.textContent = 'Experimental burst clips (off)';
+        }
+    }
+    if (hint && !motionBurstToggleBusy) {
+        const fps = burst.fps || 9;
+        if (burst.enabled) {
+            hint.textContent = `On: captures about ${fps} frames per second during motion, then one gallery clip for frame-by-frame review.`;
+        } else {
+            hint.textContent = 'Off: one JPEG every 5s while motion continues. Turn on to use burst clips instead.';
+        }
+    }
+}
+
+async function setMotionBurstRecording(wantOn) {
+    if (motionBurstToggleBusy) return;
+    motionBurstToggleBusy = true;
+    updateMotionBurstToggle();
+    try {
+        const resp = await fetch('/motion-alerts/burst-recording', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: !!wantOn }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+            throw new Error(data.detail || data.message || `HTTP ${resp.status}`);
+        }
+        applyMotionAlertsStatus(data);
+    } catch (e) {
+        alert(e.message || String(e));
+        refreshMotionAlertsStatus();
+    } finally {
+        motionBurstToggleBusy = false;
+        updateMotionBurstToggle();
+        updateMotionSnapshotHintsText();
+    }
 }
 
 let motionSnapshotQuotaBusy = false;
@@ -1792,7 +1848,7 @@ function stepMotionBurstFrame(delta) {
 function toggleMotionBurstPlayback() {
     if (motionBurstViewMode !== 'frames' || !motionBurstManifest) return;
     const playBtn = document.getElementById('btn_burst_frame_play');
-    const fps = Number(motionBurstManifest.fps) || 2;
+    const fps = Number(motionBurstManifest.fps) || 9;
     if (motionBurstPlayTimer) {
         stopMotionBurstPlayback();
         return;
@@ -2760,6 +2816,12 @@ const motionAlertsToggle = document.getElementById('toggle_motion_alerts');
 if (motionAlertsToggle) {
     motionAlertsToggle.addEventListener('change', () => {
         setMotionAlertsArmed(!!motionAlertsToggle.checked);
+    });
+}
+const motionBurstToggle = document.getElementById('toggle_motion_burst_recording');
+if (motionBurstToggle) {
+    motionBurstToggle.addEventListener('change', () => {
+        setMotionBurstRecording(!!motionBurstToggle.checked);
     });
 }
 

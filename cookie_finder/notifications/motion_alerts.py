@@ -272,7 +272,7 @@ def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
     burst_frame = False
     if active:
         if burst_on:
-            backlog_ok = motion_worker.burst_queue_depth() < 4
+            backlog_ok = motion_worker.burst_queue_depth() < motion_worker.burst_queue_max()
             burst_frame = (
                 backlog_ok and motion_burst_recording.try_claim_frame_slot()
             )

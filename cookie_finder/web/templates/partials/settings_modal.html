@@ -184,6 +184,16 @@
                         <span class="motor-invert-switch" aria-hidden="true"></span>
                     </label>
                 </div>
+                <div class="motor-invert-row" style="margin-bottom: 8px;">
+                    <label class="motor-invert-toggle" for="toggle_motion_burst_recording" style="width: 100%;">
+                        <span class="motor-invert-label" id="motionBurstToggleLabel">Experimental burst clips</span>
+                        <input type="checkbox" id="toggle_motion_burst_recording" class="motor-invert-input" aria-label="Experimental burst recording on or off">
+                        <span class="motor-invert-switch" aria-hidden="true"></span>
+                    </label>
+                </div>
+                <p id="motionBurstToggleHint" class="settings-panel-hint" style="margin: 0 0 8px; font-size: 10px;">
+                    Off: one JPEG every 5s while motion continues. On: ~9 fps frames, then one review clip when motion ends.
+                </p>
                 <div id="motionAlertsStorageLine" class="software-status-line" style="font-size: 11px;">Local snapshots: —</div>
                 <div class="slider-group" style="margin: 10px 0 6px;">
                     <div class="slider-label">Snapshot folder limit: <span id="val_motion_snapshot_quota_mb">20</span> MB</div>

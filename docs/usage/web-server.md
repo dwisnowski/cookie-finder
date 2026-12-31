@@ -22,6 +22,7 @@ Started with `make run` (or `uv run main.py --web`). Serves on **HTTP :80** and 
 | `POST` | `/cloudflare/stop` | Disable + stop quick tunnel (stays off across reboot) |
 | `GET` | `/motion-alerts/status` | Arm state, storage quota usage, Pi disk free space |
 | `POST` | `/motion-alerts/armed` | JSON `{ "armed": true\|false }` |
+| `POST` | `/motion-alerts/burst-recording` | JSON `{ "enabled": true\|false }` — experimental burst clips (persisted on Pi) |
 | `POST` | `/motion-alerts/snapshot-quota` | JSON `{ "max_bytes": N }` or `{ "max_mb": N }` — rolling archive limit (persists on Pi; prunes oldest) |
 | `GET` | `/motion-alerts/snapshots` | List archived motion items (JPEGs and burst sessions, newest first) |
 | `GET` | `/motion-alerts/snapshots/{name}` | Serve one snapshot image (`.jpg` only) |

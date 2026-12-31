@@ -16,7 +16,7 @@ from cookie_finder.notifications.motion_contours import (
     contours_from_boxes,
 )
 
-_BURST_QUEUE_MAX = 4
+_BURST_QUEUE_MAX = 12
 
 
 @dataclass
@@ -76,6 +76,10 @@ def enqueue(
     _wake.set()
 
 
+def burst_queue_max() -> int:
+    return _BURST_QUEUE_MAX
+
+
 def burst_queue_depth() -> int:
     with _lock:
         return len(_burst_queue)
@@ -124,6 +128,7 @@ def _process_burst_finalize() -> bool:
 
 def _drain_burst_queue() -> bool:
     """Process burst jobs; returns True if any burst work ran."""
+    global _burst_finalize_pending
     did_work = False
     while True:
         with _lock:
@@ -159,7 +164,10 @@ def _loop() -> None:
         _wake.wait(timeout=1.0)
         _wake.clear()
         while True:
-            _drain_burst_queue()
+            try:
+                _drain_burst_queue()
+            except Exception as exc:
+                print(f"[motion-worker] burst queue error: {exc}")
             with _lock:
                 job = _pending
                 _pending = None

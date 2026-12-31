@@ -1,4 +1,4 @@
-"""Experimental motion burst capture: 2 fps frames while active, MP4 after motion ends."""
+"""Experimental motion burst capture: high-rate frames while active, MP4 after motion ends."""
 
 from __future__ import annotations
 
@@ -17,8 +17,15 @@ from cookie_finder.notifications.snapshot_jpeg import encode_jpeg_bytes
 
 _BURST_ID_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-burst$")
 _FRAME_NAME_RE = re.compile(r"^frame_[0-9]{4}\.jpg$")
+_BURST_FILE = Path(
+    os.environ.get(
+        "COOKIE_FINDER_MOTION_BURST_RECORDING_FILE",
+        "/var/lib/cookie-finder/motion-burst-recording",
+    )
+)
 
 _lock = threading.Lock()
+_burst_cached: bool | None = None
 _session_id: str | None = None
 _staging_dir: Path | None = None
 _frame_index = 0
@@ -44,12 +51,55 @@ def _env_flag(name: str, default: bool = False) -> bool:
     return raw in ("1", "true", "yes")
 
 
+def _read_burst_file() -> bool | None:
+    try:
+        if not _BURST_FILE.is_file():
+            return None
+        text = _BURST_FILE.read_text(encoding="utf-8").strip()
+        if text in ("1", "true", "yes", "on"):
+            return True
+        if text in ("0", "false", "no", "off"):
+            return False
+    except OSError:
+        return None
+    return None
+
+
+def _write_burst_file(value: bool) -> None:
+    try:
+        _BURST_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _BURST_FILE.write_text("1" if value else "0", encoding="utf-8")
+        try:
+            _BURST_FILE.chmod(0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+
+
 def burst_enabled() -> bool:
-    return _env_flag("COOKIE_FINDER_MOTION_BURST_RECORDING", False)
+    global _burst_cached
+    with _lock:
+        if _burst_cached is None:
+            stored = _read_burst_file()
+            _burst_cached = (
+                stored if stored is not None else _env_flag("COOKIE_FINDER_MOTION_BURST_RECORDING", False)
+            )
+        return bool(_burst_cached)
+
+
+def set_burst_enabled(value: bool) -> bool:
+    """Persist experimental burst mode (Settings toggle)."""
+    global _burst_cached
+    enabled = bool(value)
+    with _lock:
+        _burst_cached = enabled
+        _write_burst_file(enabled)
+    return enabled
 
 
 def burst_fps() -> int:
-    return max(1, min(10, _env_int("COOKIE_FINDER_MOTION_BURST_FPS", 2)))
+    return max(1, min(15, _env_int("COOKIE_FINDER_MOTION_BURST_FPS", 9)))
 
 
 def burst_max_frames() -> int:
@@ -69,10 +119,12 @@ def burst_jpeg_quality() -> int:
 
 
 def status_dict() -> dict:
+    stored = _read_burst_file()
     return {
         "enabled": burst_enabled(),
         "fps": burst_fps(),
         "max_frames": burst_max_frames(),
+        "source": "file" if stored is not None else "env",
     }
 
 
@@ -93,16 +145,31 @@ def _new_burst_id() -> str:
     return now.strftime("%Y%m%d-%H%M%S-burst")
 
 
+def _prune_empty_staging_dirs() -> None:
+    root = _staging_root()
+    if not root.is_dir():
+        return
+    for path in root.iterdir():
+        if not path.is_dir():
+            continue
+        if any(path.glob("frame_*.jpg")):
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def start_session() -> None:
     """Begin a new burst session (capture thread — no heavy work)."""
     global _session_id, _staging_dir, _frame_index, _last_claim_at, _at_max_frames
     if not burst_enabled():
         return
+    _prune_empty_staging_dirs()
     session_id = _new_burst_id()
     staging = _staging_root() / session_id
     motion_snapshot_archive.ensure_dir()
     try:
         staging.mkdir(parents=True, exist_ok=True)
+        motion_snapshot_archive.apply_service_ownership(staging)
+        motion_snapshot_archive.apply_service_ownership(_staging_root())
     except OSError as exc:
         global _last_write_error
         _last_write_error = str(exc)
@@ -292,6 +359,7 @@ def finalize_session() -> str | None:
         (published / "manifest.json").write_text(
             json.dumps(manifest, indent=2), encoding="utf-8"
         )
+        motion_snapshot_archive.apply_service_ownership(published)
         _last_write_error = movie_error
         motion_snapshot_archive.prune_archive_to_quota()
         return session_id

@@ -963,6 +963,22 @@ def create_app(camera_id=None):
         broadcast_motion_alerts_status_threadsafe()
         return data
 
+    @app.post("/motion-alerts/burst-recording")
+    async def motion_alerts_set_burst_recording(request: Request):
+        try:
+            payload = await request.json()
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="invalid JSON")
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="body must be a JSON object")
+        enabled = payload.get("enabled")
+        if not isinstance(enabled, bool):
+            raise HTTPException(status_code=400, detail="enabled must be a boolean")
+        motion_burst_recording.set_burst_enabled(enabled)
+        data = get_motion_alerts_status_payload()
+        broadcast_motion_alerts_status_threadsafe()
+        return data
+
     @app.get("/motion-alerts/snapshots")
     def motion_alerts_list_snapshots():
         return list_snapshots()
