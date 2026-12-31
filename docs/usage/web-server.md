@@ -22,9 +22,13 @@ Started with `make run` (or `uv run main.py --web`). Serves on **HTTP :80** and 
 | `POST` | `/cloudflare/stop` | Disable + stop quick tunnel (stays off across reboot) |
 | `GET` | `/motion-alerts/status` | Arm state, storage quota usage, Pi disk free space |
 | `POST` | `/motion-alerts/armed` | JSON `{ "armed": true\|false }` |
-| `GET` | `/motion-alerts/snapshots` | List archived motion JPEGs (newest first) |
-| `GET` | `/motion-alerts/snapshots/{name}` | Serve one snapshot image |
-| `DELETE` | `/motion-alerts/snapshots/{name}` | Delete one snapshot |
+| `POST` | `/motion-alerts/snapshot-quota` | JSON `{ "max_bytes": N }` or `{ "max_mb": N }` — rolling archive limit (persists on Pi; prunes oldest) |
+| `GET` | `/motion-alerts/snapshots` | List archived motion items (JPEGs and burst sessions, newest first) |
+| `GET` | `/motion-alerts/snapshots/{name}` | Serve one snapshot image (`.jpg` only) |
+| `GET` | `/motion-alerts/bursts/{id}/manifest` | Burst session JSON (`frames`, `movie_url`, `fps`) |
+| `GET` | `/motion-alerts/bursts/{id}/frames/{frame_name}` | One burst frame JPEG (`frame_0001.jpg`, …) |
+| `GET` | `/motion-alerts/bursts/{id}/playback.mp4` | Assembled burst MP4 (when ffmpeg succeeded) |
+| `DELETE` | `/motion-alerts/snapshots/{name}` | Delete one snapshot or burst directory |
 | `DELETE` | `/motion-alerts/snapshots` | Clear all snapshots `{ "deleted": N }` |
 | `POST` | `/reconnect` | Trigger camera reconnect |
 | `POST` | `/switch-camera/{id}` | Switch to a different camera device by index |

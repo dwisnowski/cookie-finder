@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -13,11 +14,21 @@ from pathlib import Path
 from cookie_finder.notifications.snapshot_jpeg import encode_jpeg_bytes
 
 _SNAPSHOT_NAME_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9]{3}\.jpg$")
+_BURST_ID_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-burst$")
 _MAX_QUOTA_BYTES = 209715200  # 200 MiB hard cap
+_MIN_QUOTA_BYTES = 5 * 1024 * 1024  # 5 MiB UI floor
 _DEFAULT_QUOTA = 20971520  # 20 MiB
 _DEFAULT_DIR = "/var/lib/cookie-finder/motion-snapshots"
+_QUOTA_FILE = Path(
+    os.environ.get(
+        "COOKIE_FINDER_MOTION_SNAPSHOT_QUOTA_FILE",
+        "/var/lib/cookie-finder/motion-snapshot-quota-bytes",
+    )
+)
 
 _lock = threading.Lock()
+_quota_lock = threading.Lock()
+_quota_cached: int | None = None
 _last_local_save_at = 0.0
 _writes_since_prune = 0
 _last_write_error: str | None = None
@@ -47,9 +58,67 @@ def snapshot_dir() -> Path:
     )
 
 
+def _clamp_quota_bytes(value: int) -> int:
+    return min(max(0, int(value)), _MAX_QUOTA_BYTES)
+
+
+def _env_default_quota() -> int:
+    return _clamp_quota_bytes(
+        _env_int("COOKIE_FINDER_MOTION_SNAPSHOT_MAX_BYTES", _DEFAULT_QUOTA)
+    )
+
+
+def _read_quota_file() -> int | None:
+    try:
+        if not _QUOTA_FILE.is_file():
+            return None
+        text = _QUOTA_FILE.read_text(encoding="utf-8").strip()
+        if not text:
+            return None
+        return _clamp_quota_bytes(int(text))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_quota_file(value: int) -> None:
+    try:
+        _QUOTA_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _QUOTA_FILE.write_text(str(value), encoding="utf-8")
+        try:
+            _QUOTA_FILE.chmod(0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+
+
 def quota_bytes() -> int:
-    requested = _env_int("COOKIE_FINDER_MOTION_SNAPSHOT_MAX_BYTES", _DEFAULT_QUOTA)
-    return min(max(0, requested), _MAX_QUOTA_BYTES)
+    global _quota_cached
+    with _quota_lock:
+        if _quota_cached is None:
+            stored = _read_quota_file()
+            _quota_cached = stored if stored is not None else _env_default_quota()
+        return _quota_cached
+
+
+def quota_max_bytes() -> int:
+    return _MAX_QUOTA_BYTES
+
+
+def quota_min_bytes() -> int:
+    return _MIN_QUOTA_BYTES
+
+
+def set_quota_bytes(value: int) -> int:
+    """Persist rolling archive limit; prune oldest JPEGs if over quota."""
+    global _quota_cached
+    clamped = _clamp_quota_bytes(value)
+    with _quota_lock:
+        _quota_cached = clamped
+        _write_quota_file(clamped)
+    with _lock:
+        _prune_to_quota()
+    return clamped
 
 
 def local_interval_sec() -> float:
@@ -99,16 +168,59 @@ def last_write_error() -> str | None:
     return _last_write_error
 
 
+def is_burst_id(name: str) -> bool:
+    return bool(_BURST_ID_RE.match(name))
+
+
 def validate_snapshot_name(name: str) -> Path:
-    if not _SNAPSHOT_NAME_RE.match(name):
-        raise ValueError("invalid snapshot name")
-    root = snapshot_dir().resolve()
-    target = (root / name).resolve()
+    if _SNAPSHOT_NAME_RE.match(name):
+        root = snapshot_dir().resolve()
+        target = (root / name).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("invalid snapshot path") from exc
+        return target
+    if _BURST_ID_RE.match(name):
+        root = snapshot_dir().resolve()
+        target = (root / name).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("invalid snapshot path") from exc
+        return target
+    raise ValueError("invalid snapshot name")
+
+
+def _dir_size(path: Path) -> int:
+    total = 0
+    if not path.exists():
+        return 0
+    if path.is_file():
+        try:
+            return path.stat().st_size
+        except OSError:
+            return 0
+    for child in path.rglob("*"):
+        if child.is_file():
+            try:
+                total += child.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def _entry_mtime(path: Path, *, is_dir: bool) -> float:
     try:
-        target.relative_to(root)
-    except ValueError as exc:
-        raise ValueError("invalid snapshot path") from exc
-    return target
+        if is_dir:
+            latest = path.stat().st_mtime
+            for child in path.rglob("*"):
+                if child.is_file():
+                    latest = max(latest, child.stat().st_mtime)
+            return latest
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def _list_jpg_paths() -> list[Path]:
@@ -120,17 +232,54 @@ def _list_jpg_paths() -> list[Path]:
     return files
 
 
-def _prune_to_quota() -> None:
-    limit = quota_bytes()
-    files = _list_jpg_paths()
-    total = sum(p.stat().st_size for p in files)
-    while files and total > limit:
-        oldest = files.pop(0)
+def _list_burst_dirs() -> list[Path]:
+    root = snapshot_dir()
+    if not root.is_dir():
+        return []
+    dirs = [
+        p
+        for p in root.iterdir()
+        if p.is_dir() and _BURST_ID_RE.match(p.name) and (p / "manifest.json").is_file()
+    ]
+    dirs.sort(key=lambda p: (_entry_mtime(p, is_dir=True), p.name))
+    return dirs
+
+
+def _archive_entries() -> list[tuple[str, Path, int, float]]:
+    """(kind, path, size_bytes, mtime) sorted oldest first."""
+    entries: list[tuple[str, Path, int, float]] = []
+    for path in _list_jpg_paths():
         try:
-            total -= oldest.stat().st_size
-            oldest.unlink(missing_ok=True)
+            st = path.stat()
+            entries.append(("image", path, st.st_size, st.st_mtime))
         except OSError:
             pass
+    for path in _list_burst_dirs():
+        size = _dir_size(path)
+        mtime = _entry_mtime(path, is_dir=True)
+        entries.append(("burst", path, size, mtime))
+    entries.sort(key=lambda e: (e[3], e[1].name))
+    return entries
+
+
+def prune_archive_to_quota() -> None:
+    limit = quota_bytes()
+    entries = _archive_entries()
+    total = sum(e[2] for e in entries)
+    while entries and total > limit:
+        _kind, path, size, _mtime = entries.pop(0)
+        try:
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
+            total -= size
+        except OSError:
+            pass
+
+
+def _prune_to_quota() -> None:
+    prune_archive_to_quota()
 
 
 def _new_filename() -> str:
@@ -183,19 +332,54 @@ def write_local(frame, contours) -> str | None:
 
 def list_snapshots() -> list[dict]:
     with _lock:
-        items: list[dict] = []
-        for path in reversed(_list_jpg_paths()):
+        entries: list[tuple[float, dict]] = []
+        for path in _list_jpg_paths():
             st = path.stat()
             mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
-            items.append(
-                {
-                    "name": path.name,
-                    "size_bytes": st.st_size,
-                    "mtime_iso": mtime,
-                    "url": f"/motion-alerts/snapshots/{path.name}",
-                }
+            entries.append(
+                (
+                    st.st_mtime,
+                    {
+                        "kind": "image",
+                        "name": path.name,
+                        "size_bytes": st.st_size,
+                        "mtime_iso": mtime,
+                        "url": f"/motion-alerts/snapshots/{path.name}",
+                    },
+                )
             )
-        return items
+        for path in _list_burst_dirs():
+            manifest_path = path / "manifest.json"
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                manifest = {}
+            size = _dir_size(path)
+            mtime_f = _entry_mtime(path, is_dir=True)
+            mtime = datetime.fromtimestamp(mtime_f, tz=timezone.utc).isoformat()
+            frame_count = int(manifest.get("frame_count") or 0)
+            poster = manifest.get("poster_url") or manifest.get("frames", [{}])[0].get(
+                "url"
+            )
+            movie_url = manifest.get("movie_url")
+            entries.append(
+                (
+                    mtime_f,
+                    {
+                        "kind": "burst",
+                        "name": path.name,
+                        "size_bytes": size,
+                        "mtime_iso": mtime,
+                        "url": poster or f"/motion-alerts/bursts/{path.name}/manifest",
+                        "poster_url": poster,
+                        "movie_url": movie_url,
+                        "frame_count": frame_count,
+                        "manifest_url": f"/motion-alerts/bursts/{path.name}/manifest",
+                    },
+                )
+            )
+        entries.sort(key=lambda e: e[0], reverse=True)
+        return [item for _mtime, item in entries]
 
 
 def delete_snapshot(name: str) -> bool:
@@ -204,6 +388,11 @@ def delete_snapshot(name: str) -> bool:
             path = validate_snapshot_name(name)
         except ValueError:
             raise
+        if path.is_dir():
+            if not (path / "manifest.json").is_file():
+                return False
+            shutil.rmtree(path, ignore_errors=True)
+            return True
         if not path.is_file():
             return False
         path.unlink(missing_ok=True)
@@ -219,13 +408,21 @@ def clear_all_snapshots() -> int:
                 count += 1
             except OSError:
                 pass
+        for path in _list_burst_dirs():
+            try:
+                shutil.rmtree(path, ignore_errors=True)
+                count += 1
+            except OSError:
+                pass
         return count
 
 
 def storage_stats() -> dict:
     with _lock:
         files = _list_jpg_paths()
+        bursts = _list_burst_dirs()
         used = sum(p.stat().st_size for p in files)
+        used += sum(_dir_size(p) for p in bursts)
         root = snapshot_dir()
         disk_path = root if root.exists() else root.parent
         try:
@@ -236,7 +433,9 @@ def storage_stats() -> dict:
             "snapshots_dir": str(root),
             "snapshots_bytes_used": used,
             "snapshots_bytes_quota": quota_bytes(),
-            "snapshots_file_count": len(files),
+            "snapshots_bytes_quota_min": quota_min_bytes(),
+            "snapshots_bytes_quota_max": quota_max_bytes(),
+            "snapshots_file_count": len(files) + len(bursts),
             "disk_path": str(disk_path),
         }
         if usage:

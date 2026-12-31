@@ -38,10 +38,12 @@ from cookie_finder.wifi import AP_GATEWAY, get_switch_instructions, get_wifi_sta
 from cookie_finder.poweroff import request_poweroff
 from cookie_finder import cloudflare_tunnel, software_update
 from cookie_finder.notifications import motion_alerts
+from cookie_finder.notifications import motion_burst_recording
 from cookie_finder.notifications.motion_snapshot_archive import (
     clear_all_snapshots,
     delete_snapshot,
     list_snapshots,
+    set_quota_bytes,
     validate_snapshot_name,
 )
 
@@ -128,7 +130,7 @@ def get_network_info() -> dict:
         "mdns_url": mdns_url,
         "url": url,
         "wifi_mode": wifi.get("mode"),
-        "cloudflare_running": bool(cf.get("running")),
+        "cloudflare_running": bool(cf.get("running") and cf.get("connected", True)),
         "cloudflare_url": cf.get("url"),
     }
 
@@ -965,6 +967,38 @@ def create_app(camera_id=None):
     def motion_alerts_list_snapshots():
         return list_snapshots()
 
+    @app.get("/motion-alerts/bursts/{burst_id}/manifest")
+    def motion_alerts_burst_manifest(burst_id: str):
+        try:
+            motion_burst_recording.validate_burst_id(burst_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid burst id")
+        manifest = motion_burst_recording.read_manifest(burst_id)
+        if manifest is None:
+            raise HTTPException(status_code=404, detail="not found")
+        return manifest
+
+    @app.get("/motion-alerts/bursts/{burst_id}/frames/{frame_name}")
+    def motion_alerts_burst_frame(burst_id: str, frame_name: str):
+        try:
+            path = motion_burst_recording.burst_frame_path(burst_id, frame_name)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid burst or frame name")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/motion-alerts/bursts/{burst_id}/playback.mp4")
+    def motion_alerts_burst_playback(burst_id: str):
+        try:
+            path = motion_burst_recording.burst_playback_path(burst_id)
+            motion_burst_recording.validate_burst_id(burst_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid burst id")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+        return FileResponse(path, media_type="video/mp4")
+
     @app.get("/motion-alerts/snapshots/{name}")
     def motion_alerts_get_snapshot(name: str):
         try:
@@ -991,6 +1025,34 @@ def create_app(camera_id=None):
         deleted = clear_all_snapshots()
         broadcast_motion_alerts_status_threadsafe()
         return {"deleted": deleted}
+
+    @app.post("/motion-alerts/snapshot-quota")
+    async def motion_alerts_set_snapshot_quota(request: Request):
+        try:
+            payload = await request.json()
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="invalid JSON")
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="body must be a JSON object")
+        max_bytes = payload.get("max_bytes")
+        if max_bytes is None:
+            max_bytes = payload.get("quota_bytes")
+        if max_bytes is None and "max_mb" in payload:
+            try:
+                max_bytes = int(round(float(payload["max_mb"]) * 1024 * 1024))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="max_mb must be a number")
+        if max_bytes is None:
+            raise HTTPException(
+                status_code=400, detail="max_bytes or max_mb required"
+            )
+        try:
+            max_bytes = int(max_bytes)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="max_bytes must be an integer")
+        set_quota_bytes(max_bytes)
+        broadcast_motion_alerts_status_threadsafe()
+        return get_motion_alerts_status_payload()
 
     @app.post("/reconnect")
     def reconnect():

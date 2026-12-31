@@ -21,3 +21,21 @@
             <button class="btn" id="btn_motion_lightbox_delete" type="button" style="font-size: 11px;">Delete snapshot</button>
         </div>
     </div>
+    <div id="motionBurstReviewOverlay" class="modal-overlay motion-lightbox-overlay" hidden>
+        <div class="motion-lightbox-inner motion-burst-review-inner" id="motionBurstReviewInner">
+            <button class="modal-close" id="closeMotionBurstReviewBtn" type="button">&times;</button>
+            <div class="motion-burst-review-header">Motion burst review</div>
+            <div class="motion-lightbox-stage" id="motionBurstReviewStage">
+                <img id="motionBurstReviewImg" alt="Burst frame" class="motion-lightbox-img">
+                <video id="motionBurstReviewVideo" class="motion-burst-review-video" controls playsinline hidden></video>
+            </div>
+            <p id="motionBurstReviewMeta" class="motion-lightbox-meta"></p>
+            <div class="motion-burst-review-toolbar">
+                <button class="btn" id="btn_burst_frame_prev" type="button" style="font-size: 11px;">Previous</button>
+                <button class="btn" id="btn_burst_frame_play" type="button" style="font-size: 11px;">Play</button>
+                <button class="btn" id="btn_burst_frame_next" type="button" style="font-size: 11px;">Next</button>
+                <button class="btn" id="btn_burst_show_video" type="button" style="font-size: 11px;">Movie</button>
+            </div>
+            <button class="btn" id="btn_motion_burst_delete" type="button" style="font-size: 11px;">Delete burst</button>
+        </div>
+    </div>

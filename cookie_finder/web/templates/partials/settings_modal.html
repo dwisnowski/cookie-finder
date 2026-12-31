@@ -101,6 +101,49 @@
                 </div>
             </div>
 
+            <!-- Pi Bluetooth Gamepad (BlueZ on the robot) -->
+            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+                <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Pi Bluetooth Gamepad</div>
+                <p class="settings-panel-hint" style="margin: 0 0 10px;">
+                    Classic Bluetooth HID on this robot (BlueZ). Separate from a gamepad plugged into your browser/phone.
+                    <br><br>
+                    <strong style="color: var(--text-secondary);">Pair</strong> — remember the pad in BlueZ (one-time; no live link required).
+                    <br>
+                    <strong style="color: var(--text-secondary);">Connect</strong> — open the live link and use it for gimbal input (pairs first if needed).
+                    <br>
+                    <strong style="color: var(--text-secondary);">Set Active</strong> — choose which connected pad drives the gimbal (connects if not already linked).
+                    <br><br>
+                    Typical flow: Pair once → Connect when you want to use it. Set Active only if you have more than one pad connected.
+                </p>
+                <div style="margin-bottom: 12px;">
+                    <div style="font-size: 10px; color: var(--accent); font-weight: bold; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">Active Connections</div>
+                    <div id="btConnectedList" style="border: 1px solid rgba(var(--accent-rgb), 0.2); border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.05); padding: var(--spacing-sm);">
+                        <div style="color: var(--text-tertiary); font-size: 11px; text-align: center; padding: var(--spacing-md);">
+                            No devices connected
+                        </div>
+                    </div>
+                </div>
+                <div style="margin-bottom: 8px;">
+                    <button class="btn" id="btn_bt_scan" style="width: 100%; margin-bottom: 8px;" title="Scan for devices">Scan Devices</button>
+                    <button class="btn" id="btn_bt_stop" style="width: 100%; margin-bottom: 8px; display: none;" title="Stop scanning">Stop Scan</button>
+                </div>
+                <div id="btStatusDisplay" style="font-size: 10px; color: var(--text-tertiary); margin-bottom: 8px; text-align: center;">
+                    Ready to scan
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <div style="font-size: 10px; color: var(--text-secondary); font-weight: bold;">Found Devices</div>
+                    <label style="font-size: 9px; color: var(--text-tertiary); display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none;">
+                        <input type="checkbox" id="chk_hide_unknown" checked style="width: 12px; height: 12px; cursor: pointer;">
+                        Hide Unknown
+                    </label>
+                </div>
+                <div id="btDevicesList" style="max-height: 280px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: rgba(45, 55, 72, 0.3); padding: var(--spacing-sm);">
+                    <div style="color: var(--text-tertiary); font-size: 11px; text-align: center; padding: var(--spacing-md);">
+                        No devices found. Click "Scan Devices" to start.
+                    </div>
+                </div>
+            </div>
+
             <!-- WiFi Mode Section -->
             <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">WiFi Mode</div>
@@ -142,6 +185,13 @@
                     </label>
                 </div>
                 <div id="motionAlertsStorageLine" class="software-status-line" style="font-size: 11px;">Local snapshots: —</div>
+                <div class="slider-group" style="margin: 10px 0 6px;">
+                    <div class="slider-label">Snapshot folder limit: <span id="val_motion_snapshot_quota_mb">20</span> MB</div>
+                    <input type="range" min="5" max="200" step="5" value="20" id="slider_motion_snapshot_quota" title="Maximum local motion snapshot archive size" aria-label="Snapshot folder size limit in megabytes">
+                </div>
+                <p class="settings-panel-hint" style="margin: 0 0 8px; font-size: 10px;">
+                    Oldest images are removed first when over this rolling limit (5–200 MB). Saved on the Pi.
+                </p>
                 <div id="motionAlertsDiskLine" class="software-status-meta" style="font-size: 10px;">Pi storage: —</div>
                 <div id="motionAlertsToggleHint" style="font-size: 10px; color: var(--text-tertiary); line-height: 1.4; margin-bottom: 8px;">
                     Configure webhook in <code>/etc/cookie-finder/web.env</code>.

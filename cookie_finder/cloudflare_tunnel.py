@@ -120,6 +120,39 @@ def _http_get_text(url: str, *, timeout: float = 0.4) -> str | None:
         return None
 
 
+def _unit_is_named_tunnel() -> bool:
+    """True when the systemd unit runs a Zero Trust token tunnel (not --url quick)."""
+    try:
+        proc = _run_systemctl(["cat", UNIT], timeout=3.0)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return configured_tunnel_url() is not None
+    if proc.returncode != 0:
+        return configured_tunnel_url() is not None
+    body = proc.stdout or ""
+    return " tunnel " in body and " run" in body and "--url" not in body
+
+
+def _connector_ready() -> tuple[bool, int | None, str]:
+    """Parse cloudflared local /ready (named + quick tunnels expose it on METRICS_PORT)."""
+    text = _http_get_text(
+        f"http://{METRICS_HOST}:{METRICS_PORT}/ready",
+        timeout=0.6,
+    )
+    if not text:
+        return False, None, ""
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return False, None, ""
+    status = payload.get("status")
+    conns = payload.get("readyConnections")
+    try:
+        n = int(conns) if conns is not None else 0
+    except (TypeError, ValueError):
+        n = 0
+    return status == 200 and n > 0, n, text.strip()
+
+
 def _url_from_metrics_port(port: int) -> str | None:
     base = f"http://{METRICS_HOST}:{port}"
     quick = _http_get_text(f"{base}/quicktunnel")
@@ -190,9 +223,13 @@ def status() -> dict[str, Any]:
             f"{UNIT} is not installed. Run: {SETUP_COMMAND}"
         )
 
+    named = _unit_is_named_tunnel()
+    connected, ready_connections, _ = _connector_ready() if running else (False, None, "")
     url = tunnel_url(running=running)
     return {
         "running": running,
+        "connected": connected,
+        "ready_connections": ready_connections,
         "installed": installed,
         "unit": UNIT,
         "unit_exists": unit_exists,
@@ -201,8 +238,8 @@ def status() -> dict[str, Any]:
         "control_error": control_error,
         "setup_command": SETUP_COMMAND,
         "url": url,
-        "mode": "quick",
-        "metrics": f"http://{METRICS_HOST}:{METRICS_PORT}/quicktunnel",
+        "mode": "named" if named else "quick",
+        "metrics": f"http://{METRICS_HOST}:{METRICS_PORT}/ready",
     }
 
 

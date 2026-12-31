@@ -47,6 +47,11 @@ cd "$REPO"
 sudo -u "$OWNER" env CLOUDFLARE_TUNNEL_TOKEN="$TUNNEL_TOKEN" \
   make --no-print-directory _apply-cloudflare-named-tunnel
 
+# Token lives in EnvironmentFile; reload the connector after creds change.
+if systemctl is-active --quiet cookie-finder-cloudflared.service 2>/dev/null; then
+  systemctl restart cookie-finder-cloudflared.service
+fi
+
 if systemctl is-active --quiet cookie-finder-web.service 2>/dev/null; then
   systemctl restart cookie-finder-web.service
 fi

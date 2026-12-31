@@ -10,7 +10,12 @@ from pathlib import Path
 import numpy as np
 
 from cookie_finder.camera.processor import ThermalProcessor
-from cookie_finder.notifications import motion_notify, motion_snapshot_archive, motion_worker
+from cookie_finder.notifications import (
+    motion_burst_recording,
+    motion_notify,
+    motion_snapshot_archive,
+    motion_worker,
+)
 
 _ARMED_FILE = Path(
     os.environ.get(
@@ -39,6 +44,9 @@ _SYNC_ENV_KEYS = frozenset(
         "COOKIE_FINDER_MOTION_ALERT_NTFY_ATTACH",
         "COOKIE_FINDER_MOTION_ALERT_NTFY_BASE",
         "COOKIE_FINDER_MOTION_ALERT_NTFY_TOKEN",
+        "COOKIE_FINDER_MOTION_BURST_RECORDING",
+        "COOKIE_FINDER_MOTION_BURST_FPS",
+        "COOKIE_FINDER_MOTION_BURST_MAX_FRAMES",
     }
 )
 
@@ -209,6 +217,15 @@ def init() -> None:
     is_armed()
 
 
+def _handle_motion_active_edge(was_active: bool, active: bool) -> None:
+    if not motion_burst_recording.burst_enabled():
+        return
+    if active and not was_active:
+        motion_burst_recording.start_session()
+    elif was_active and not active:
+        motion_worker.enqueue_burst_finalize()
+
+
 def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
     """Run alert detection, local archive, and push notify."""
     global _last_qualifying_at, _motion_active, _last_broadcast_active
@@ -218,8 +235,10 @@ def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
 
     if not is_armed():
         with _state_lock:
+            was_active = _motion_active
             _last_qualifying_at = 0.0
             _motion_active = False
+        _handle_motion_active_edge(was_active, False)
         if _last_broadcast_active:
             _last_broadcast_active = False
             if _status_broadcast:
@@ -235,18 +254,34 @@ def on_camera_frame(frame: np.ndarray, prev_frame: np.ndarray | None) -> None:
         if qualifies:
             _last_qualifying_at = now
         idle = idle_sec()
+        was_active = _motion_active
         _motion_active = qualifies or (
             _last_qualifying_at > 0 and (now - _last_qualifying_at) <= idle
         )
         active = _motion_active
+
+    _handle_motion_active_edge(was_active, active)
 
     if active != _last_broadcast_active:
         _last_broadcast_active = active
         if _status_broadcast:
             _status_broadcast()
 
-    save_local = active and motion_snapshot_archive.try_claim_local_save_slot()
+    burst_on = motion_burst_recording.burst_enabled()
+    save_local = False
+    burst_frame = False
+    if active:
+        if burst_on:
+            backlog_ok = motion_worker.burst_queue_depth() < 4
+            burst_frame = (
+                backlog_ok and motion_burst_recording.try_claim_frame_slot()
+            )
+        else:
+            save_local = motion_snapshot_archive.try_claim_local_save_slot()
+
     do_notify = qualifies and motion_notify.notify_allowed_now()
+    if burst_frame:
+        motion_worker.enqueue_burst_frame(frame, contours)
     if save_local or do_notify:
         motion_worker.enqueue(frame, contours, save_local=save_local, notify=do_notify)
 
@@ -262,7 +297,11 @@ def status_dict() -> dict:
         "cooldown_sec": motion_notify.push_cooldown_sec(),
         "click_url": motion_notify.click_url(),
         "last_notify_error": motion_notify.last_notify_error(),
-        "last_snapshot_error": motion_snapshot_archive.last_write_error(),
+        "last_snapshot_error": (
+            motion_burst_recording.last_write_error()
+            or motion_snapshot_archive.last_write_error()
+        ),
         "ntfy_topic": ntfy_topic or None,
+        "burst_recording": motion_burst_recording.status_dict(),
         "storage": storage,
     }

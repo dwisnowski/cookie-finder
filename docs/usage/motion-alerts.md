@@ -51,6 +51,18 @@ Push notifications include a link to `https://cookie-finder.local/?view=motion-s
 | Armed + motion | iPhone push at most every **30s** with thumbnail |
 | Archive size | Rolling quota default **20 MB**, max **200 MB** (`COOKIE_FINDER_MOTION_SNAPSHOT_MAX_BYTES`) |
 
+### Experimental burst recording
+
+Set `COOKIE_FINDER_MOTION_BURST_RECORDING=1` in `web.env` (replaces the 5s JPEG behavior while enabled):
+
+| Event | Action |
+|--------|--------|
+| Motion session starts | Begin staging frames at **2 fps** (configurable) on a background worker |
+| Motion session ends (idle timeout) | Publish one burst folder: frame JPEGs, optional `playback.mp4` via **ffmpeg**, frame-step review in the gallery |
+| Safety | `COOKIE_FINDER_MOTION_BURST_MAX_FRAMES` (default 90) caps load on the Pi |
+
+Unset the flag (or remove the vars) to return to standard snapshot archiving.
+
 Detection uses alert-specific frame differencing (not the **M** viewing mode). Tune via `COOKIE_FINDER_MOTION_ALERT_DIFF_THRESHOLD`, `MIN_AREA`, `MAX_AREA`, `MAX_BLOBS` in `web.env`.
 
 Local snapshots are encoded on a **background thread** (default max width **480** px) so the live MJPEG feed stays smooth on the Pi. The stream holds the last good frame briefly if processing falls behind instead of flashing “Camera Disconnected”.

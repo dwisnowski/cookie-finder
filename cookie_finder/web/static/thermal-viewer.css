@@ -2261,3 +2261,45 @@ button.shortcut-item:focus-visible {
     flex-shrink: 0;
     align-self: flex-end;
 }
+
+.motion-snapshot-tile .motion-snapshot-burst-badge {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(66, 153, 225, 0.85);
+    pointer-events: none;
+}
+
+.motion-burst-review-inner {
+    max-width: min(960px, 96vw);
+}
+
+.motion-burst-review-header {
+    font-weight: bold;
+    margin-bottom: var(--spacing-sm);
+    color: var(--text-secondary);
+}
+
+.motion-burst-review-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: var(--spacing-sm);
+}
+
+.motion-burst-review-toolbar .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.motion-burst-review-video {
+    width: 100%;
+    max-height: 55vh;
+    border-radius: var(--radius-sm);
+    background: #000;
+}
