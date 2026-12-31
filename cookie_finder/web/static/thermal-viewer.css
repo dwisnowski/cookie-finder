@@ -446,6 +446,18 @@ h1 {
     display: none !important;
 }
 
+/* Video touch setting: visible only on mobile portrait (touch pad is portrait-only) */
+.video-touch-pad-setting {
+    display: none;
+}
+
+.video-touch-pad-hint {
+    margin: 6px 0 0;
+    font-size: 10px;
+    line-height: 1.35;
+    color: var(--text-tertiary);
+}
+
 /* ===== SIDEBAR LEFT ===== */
 .sidebar-left {
     background: linear-gradient(135deg, rgba(26, 32, 44, 0.9) 0%, rgba(45, 55, 72, 0.9) 100%);
@@ -1898,6 +1910,23 @@ button.shortcut-item:focus-visible {
 
     .sidebar-left {
         display: none !important;
+    }
+
+    .video-touch-pad-setting {
+        display: block;
+        margin-bottom: var(--spacing-md);
+    }
+
+    .video-touch-pad-setting .motor-invert-toggle {
+        width: 100%;
+    }
+
+    html.video-touch-pad-disabled .video-touch-pad {
+        pointer-events: none;
+    }
+
+    html.video-touch-pad-disabled #videoStreamFrame {
+        touch-action: pinch-zoom;
     }
 
     .video-touch-pad {

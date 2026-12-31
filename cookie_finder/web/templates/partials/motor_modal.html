@@ -47,13 +47,22 @@
                 </label>
             </div>
 
+            <div class="video-touch-pad-setting">
+                <label class="motor-invert-toggle" for="toggle_video_touch_modal">
+                    <span class="motor-invert-label">Video touch pan/tilt</span>
+                    <input type="checkbox" id="toggle_video_touch_modal" class="motor-invert-input" checked aria-label="Video touch pan and tilt on the live feed">
+                    <span class="motor-invert-switch" aria-hidden="true"></span>
+                </label>
+                <p class="video-touch-pad-hint">Off to pinch-zoom the page without moving the camera.</p>
+            </div>
+
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: var(--spacing-md);">
                 <button class="btn-motor" id="btn_motor_zero_modal" title="Set current position as 0°, 0° (new home)" style="padding: 10px 16px; font-size: 11px; background: linear-gradient(135deg, rgba(45, 55, 72, 0.8) 0%, rgba(90, 58, 28, 0.55) 100%);">ZERO</button>
                 <button class="btn-motor" id="btn_motor_home_modal" style="padding: 10px 16px; font-size: 11px; background: linear-gradient(135deg, rgba(45, 55, 72, 0.8) 0%, rgba(90, 58, 28, 0.55) 100%);">HOME</button>
             </div>
 
             <div style="font-size: 10px; color: var(--text-tertiary); text-align: center; margin-top: 12px;">
-                Touch the video edges to pan / tilt
+                With video touch on, tap the video edges to pan / tilt. Turn it off above to pinch-zoom.
             </div>
         </div>
     </div>

@@ -79,6 +79,8 @@ const ACCENT_THEME_DEFAULT = 'amber';
 const PANEL_MOTOR_VISIBLE_KEY = 'cookieFinder.panelMotorVisible';
 const PANEL_CONTROLS_VISIBLE_KEY = 'cookieFinder.panelControlsVisible';
 const PANEL_SNAPSHOTS_VISIBLE_KEY = 'cookieFinder.panelSnapshotsVisible';
+const VIDEO_TOUCH_PAD_ENABLED_KEY = 'cookieFinder.videoTouchPadEnabled';
+const VIDEO_TOUCH_ZONE_COMMANDS = ['motor_up', 'motor_down', 'motor_left', 'motor_right'];
 const LAYOUT_COL_MOTOR = '280px';
 const LAYOUT_COL_SIDE = '320px';
 
@@ -2158,6 +2160,64 @@ function bindUiMotorInvertToggles() {
     bindPair('toggle_invert_tilt', 'toggle_invert_tilt_modal', (v) => { uiInvertTilt = v; });
 }
 
+function loadVideoTouchPadEnabled() {
+    try {
+        const raw = localStorage.getItem(VIDEO_TOUCH_PAD_ENABLED_KEY);
+        if (raw === 'false') return false;
+        if (raw === 'true') return true;
+    } catch (_) {
+        /* ignore */
+    }
+    return true;
+}
+
+function saveVideoTouchPadEnabled(enabled) {
+    try {
+        localStorage.setItem(VIDEO_TOUCH_PAD_ENABLED_KEY, enabled ? 'true' : 'false');
+    } catch (_) {
+        /* ignore */
+    }
+}
+
+function stopVideoTouchZoneMotors() {
+    VIDEO_TOUCH_ZONE_COMMANDS.forEach((command) => stopMotorCommand(command));
+}
+
+function syncVideoTouchPadToggles(enabled = loadVideoTouchPadEnabled()) {
+    ['toggle_video_touch', 'toggle_video_touch_modal'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = enabled;
+    });
+}
+
+function setVideoTouchPadEnabled(enabled, { persist = true } = {}) {
+    const on = !!enabled;
+    document.documentElement.classList.toggle('video-touch-pad-disabled', !on);
+    if (!on) {
+        stopVideoTouchZoneMotors();
+    }
+    syncVideoTouchPadToggles(on);
+    if (persist) {
+        saveVideoTouchPadEnabled(on);
+    }
+}
+
+function initVideoTouchPadControls() {
+    setVideoTouchPadEnabled(loadVideoTouchPadEnabled(), { persist: false });
+
+    const bindPair = (primaryId, modalId) => {
+        const primary = document.getElementById(primaryId);
+        const modal = document.getElementById(modalId);
+        const onChange = (source) => {
+            setVideoTouchPadEnabled(!!source.checked);
+        };
+        if (primary) primary.addEventListener('change', () => onChange(primary));
+        if (modal) modal.addEventListener('change', () => onChange(modal));
+    };
+
+    bindPair('toggle_video_touch', 'toggle_video_touch_modal');
+}
+
 function bindMotorControl(el, command) {
     if (!el) return;
 
@@ -2224,6 +2284,7 @@ function bindZeroHomeButtons(zeroId, homeId) {
 bindZeroHomeButtons('btn_motor_zero', 'btn_motor_home');
 bindZeroHomeButtons('btn_motor_zero_modal', 'btn_motor_home_modal');
 bindUiMotorInvertToggles();
+initVideoTouchPadControls();
 
 // Keyboard shortcuts
 const keyPressState = {};
