@@ -33,7 +33,183 @@ const palettes = [
     'BlackHot'
 ];
 
+const PALETTE_PREVIEW_COLORS = ['#3d1f6e', '#2e6bff', '#ff4500', '#1a8f7a', '#8b1e3f', '#f5f5f5', '#111111'];
+
 let ws = null;
+let wsEverConnected = false;
+let measuredStreamHz = null;
+const streamFrameTimes = [];
+
+function showToast(message, { variant = 'info', duration = 4200 } = {}) {
+    const host = document.getElementById('toastHost');
+    if (!host || !message) return;
+    const el = document.createElement('div');
+    el.className = 'toast' + (variant === 'error' ? ' toast-error' : variant === 'success' ? ' toast-success' : '');
+    el.textContent = message;
+    host.appendChild(el);
+    setTimeout(() => {
+        el.remove();
+    }, duration);
+}
+
+let genericConfirmResolve = null;
+
+function showConfirm(message, { title = 'Confirm', confirmLabel = 'Confirm', cancelLabel = 'Cancel' } = {}) {
+    return new Promise((resolve) => {
+        const overlay = document.getElementById('genericConfirmOverlay');
+        const titleEl = document.getElementById('genericConfirmTitle');
+        const summaryEl = document.getElementById('genericConfirmSummary');
+        const confirmBtn = document.getElementById('btn_generic_confirm');
+        const cancelBtn = document.getElementById('btn_generic_cancel');
+        const closeBtn = document.getElementById('closeGenericConfirmBtn');
+        if (!overlay || !summaryEl || !confirmBtn || !cancelBtn) {
+            resolve(window.confirm(message));
+            return;
+        }
+        if (genericConfirmResolve) {
+            genericConfirmResolve(false);
+        }
+        genericConfirmResolve = resolve;
+        if (titleEl) titleEl.textContent = title;
+        summaryEl.textContent = message;
+        confirmBtn.textContent = confirmLabel;
+        cancelBtn.textContent = cancelLabel;
+        overlay.classList.add('active');
+
+        function finish(value) {
+            overlay.classList.remove('active');
+            genericConfirmResolve = null;
+            resolve(value);
+        }
+
+        confirmBtn.onclick = () => finish(true);
+        cancelBtn.onclick = () => finish(false);
+        if (closeBtn) closeBtn.onclick = () => finish(false);
+    });
+}
+
+function isBlockingOverlayOpen() {
+    if (document.querySelector('.modal-overlay.active')) return true;
+    const sw = document.getElementById('softwareUpdateOverlay');
+    return !!(sw && !sw.hidden);
+}
+
+function shouldIgnoreKeyboardShortcut(e) {
+    if (isBlockingOverlayOpen()) return true;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
+        if (e.target.closest('.modal-overlay.active, .snapshots-drawer:not([hidden])')) {
+            /* allow shortcuts when not in text field */
+        }
+    }
+    if (e.target && (e.target.isContentEditable || e.target.closest('input, textarea, select'))) {
+        return true;
+    }
+    return false;
+}
+
+function updateVideoStreamOverlay({ captureDisabled, connected, wsOpen } = {}) {
+    const overlay = document.getElementById('videoStateOverlay');
+    const textEl = document.getElementById('videoStateText');
+    const reconnectBtn = document.getElementById('btn_video_reconnect');
+    if (!overlay || !textEl) return;
+
+    let message = '';
+    let show = false;
+    if (!wsOpen) {
+        message = 'Reconnecting to Cookie Finder…';
+        show = true;
+    } else if (captureDisabled) {
+        message = 'Camera capture is off. Enable it in Settings → Camera.';
+        show = true;
+    } else if (connected === false) {
+        message = 'Camera disconnected.';
+        show = true;
+    }
+
+    overlay.hidden = !show;
+    textEl.textContent = message;
+    if (reconnectBtn) {
+        reconnectBtn.hidden = captureDisabled || !wsOpen;
+    }
+}
+
+function initPaletteSwatches() {
+    const grid = document.getElementById('paletteSwatchGrid');
+    if (!grid || grid.dataset.wired) return;
+    grid.dataset.wired = '1';
+    palettes.forEach((name, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'palette-swatch-btn';
+        btn.textContent = name.replace('Hot', ' Hot');
+        btn.style.background = `linear-gradient(135deg, ${PALETTE_PREVIEW_COLORS[idx % PALETTE_PREVIEW_COLORS.length]}, #222)`;
+        btn.setAttribute('aria-label', `Palette ${name}`);
+        btn.addEventListener('click', () => {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            ws.send(JSON.stringify({
+                action: 'set_param',
+                param: 'palette_idx',
+                value: idx,
+            }));
+        });
+        grid.appendChild(btn);
+    });
+}
+
+function syncPaletteSwatchActive() {
+    document.querySelectorAll('.palette-swatch-btn').forEach((btn, idx) => {
+        btn.classList.toggle('active', idx === currentPaletteIdx);
+    });
+}
+
+function initSettingsTabs() {
+    const tabs = document.querySelectorAll('.settings-tab[data-settings-tab]');
+    if (!tabs.length || document.body.dataset.settingsTabsWired) return;
+    document.body.dataset.settingsTabsWired = '1';
+    tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+            const id = tab.getAttribute('data-settings-tab');
+            tabs.forEach((t) => {
+                const on = t === tab;
+                t.classList.toggle('settings-tab-active', on);
+                t.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            document.querySelectorAll('.settings-tab-panel').forEach((panel) => {
+                const match = panel.getAttribute('data-settings-tab') === id;
+                panel.classList.toggle('settings-tab-panel-active', match);
+            });
+        });
+    });
+}
+
+function updateSystemBadge() {
+    const dot = document.getElementById('badge_system_dot');
+    if (!dot) return;
+    let ok = true;
+    if (!rustStatus.running) ok = false;
+    if (cloudflareStatus.running && cloudflareStatus.connected === false) ok = false;
+    const gp = connectedGamepads && connectedGamepads.length > 0;
+    const piPad = bluetoothConnectedDevices && bluetoothConnectedDevices.length > 0;
+    dot.classList.toggle('active', ok || gp || piPad);
+    dot.classList.toggle('ws-disconnected', ws && ws.readyState !== WebSocket.OPEN);
+}
+
+function bindParamSlider(id, param, { scale = 1, round = true } = {}) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const send = () => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        let value = parseFloat(el.value);
+        if (scale !== 1) value = value / scale;
+        if (round && param !== 'stabilize_strength' && param !== 'stabilize_smooth') {
+            value = parseInt(el.value, 10);
+        }
+        ws.send(JSON.stringify({ action: 'set_param', param, value }));
+    };
+    el.addEventListener('input', send);
+    el.addEventListener('change', send);
+}
 let state = {};
 let availableCameras = [];
 let currentCamera = null;
@@ -140,11 +316,9 @@ function syncMainLayoutGrid() {
         if (isPanelMotorVisible()) cols.push(LAYOUT_COL_MOTOR);
         cols.push('minmax(0, 1fr)');
         if (isPanelControlsVisible()) cols.push(LAYOUT_COL_SIDE);
-        if (isPanelSnapshotsVisible()) cols.push(LAYOUT_COL_SIDE);
     } else if (mid) {
         cols.push('minmax(0, 1fr)');
         if (isPanelControlsVisible()) cols.push(LAYOUT_COL_SIDE);
-        if (isPanelSnapshotsVisible()) cols.push(LAYOUT_COL_SIDE);
     } else {
         container.style.gridTemplateColumns = '';
         return;
@@ -744,6 +918,12 @@ function updateGamepadStatus() {
         if (nameDisplay) nameDisplay.textContent = '—';
     }
 
+    const padDisplay = document.getElementById('gamepadPressDisplay');
+    if (padDisplay) {
+        padDisplay.hidden = connectedGamepads.length === 0
+            && !(bluetoothConnectedDevices && bluetoothConnectedDevices.length);
+    }
+
     updateStatusBadges();
 }
 
@@ -908,6 +1088,11 @@ function connectWebSocket() {
 
     ws.onopen = () => {
         document.getElementById('statusText').innerHTML = 'Connected';
+        if (wsEverConnected) {
+            showToast('Control link restored', { variant: 'success' });
+        }
+        wsEverConnected = true;
+        updateVideoStreamOverlay({ wsOpen: true, captureDisabled: cameraCaptureDisabled, connected: currentCamera !== null });
         sendMotorSpeed();
     };
 
@@ -1023,11 +1208,14 @@ function connectWebSocket() {
         }
     };
 
-    ws.onerror = (error) => {
+    ws.onerror = () => {
         document.getElementById('statusText').innerHTML = 'Connection error';
+        updateVideoStreamOverlay({ wsOpen: false });
     };
 
     ws.onclose = () => {
+        updateVideoStreamOverlay({ wsOpen: false });
+        updateSystemBadge();
         setTimeout(connectWebSocket, 2000);
     };
 }
@@ -1035,11 +1223,8 @@ function connectWebSocket() {
 function updateUI() {
     for (const [key, mode] of Object.entries(buttons)) {
         const btn = document.getElementById('btn_' + key);
-        if (state[mode]) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
+        if (!btn) continue;
+        btn.classList.toggle('active', !!state[mode]);
     }
 
     if (state.threshold_value !== undefined) {
@@ -1050,6 +1235,12 @@ function updateUI() {
         document.getElementById('slider_stabilize_strength').value = state.stabilize_strength * 100;
         document.getElementById('stab_strength').textContent = state.stabilize_strength.toFixed(1);
     }
+    if (state.stabilize_smooth !== undefined) {
+        const smoothEl = document.getElementById('slider_stabilize_smooth');
+        const smoothLabel = document.getElementById('stab_smooth');
+        if (smoothEl) smoothEl.value = Math.round(state.stabilize_smooth * 100);
+        if (smoothLabel) smoothLabel.textContent = state.stabilize_smooth.toFixed(2);
+    }
     if (state.isotherm_min !== undefined) {
         document.getElementById('slider_isotherm_min').value = state.isotherm_min;
         document.getElementById('val_isotherm_min').textContent = state.isotherm_min;
@@ -1058,12 +1249,34 @@ function updateUI() {
         document.getElementById('slider_isotherm_max').value = state.isotherm_max;
         document.getElementById('val_isotherm_max').textContent = state.isotherm_max;
     }
+    if (state.heat_seeker_max_boxes !== undefined) {
+        const el = document.getElementById('slider_heat_seeker_max_boxes');
+        const lab = document.getElementById('val_heat_seeker_boxes');
+        if (el) el.value = state.heat_seeker_max_boxes;
+        if (lab) lab.textContent = state.heat_seeker_max_boxes;
+    }
+    if (state.heat_seeker_min_brightness !== undefined) {
+        const el = document.getElementById('slider_heat_seeker_min_brightness');
+        const lab = document.getElementById('val_heat_seeker_brightness');
+        if (el) el.value = state.heat_seeker_min_brightness;
+        if (lab) lab.textContent = state.heat_seeker_min_brightness;
+    }
+    if (state.optical_flow_threshold !== undefined) {
+        const el = document.getElementById('slider_optical_flow_threshold');
+        const lab = document.getElementById('val_optical_flow_threshold');
+        if (el) el.value = state.optical_flow_threshold;
+        if (lab) lab.textContent = state.optical_flow_threshold;
+    }
 
     if (state.palette_idx !== undefined) {
         currentPaletteIdx = state.palette_idx;
         const paletteName = palettes[currentPaletteIdx] || 'Unknown';
         document.getElementById('currentPaletteName').textContent = paletteName;
+        syncPaletteSwatchActive();
     }
+
+    const modeHs = document.getElementById('modeParamsHeatSeeker');
+    if (modeHs) modeHs.hidden = !state.heat_seeker_mode;
 
     const buttons_list = document.querySelectorAll('#cameraSelector button');
     buttons_list.forEach(btn => {
@@ -1091,20 +1304,25 @@ function updateUI() {
 
 function updatePalettePanelVisibility() {
     const palettePanel = document.getElementById('palettePanel');
-    if (state.palette_mode) {
-        palettePanel.classList.add('active');
-    } else {
-        palettePanel.classList.remove('active');
-    }
+    if (!palettePanel) return;
+    palettePanel.classList.toggle('active', !!state.palette_mode);
 }
 
 function updateParametersPanelVisibility() {
     const parametersPanel = document.getElementById('parametersPanel');
-    if (state.isotherm_mode) {
-        parametersPanel.classList.add('active');
-    } else {
-        parametersPanel.classList.remove('active');
+    const showThreshold = !!state.threshold_mode;
+    const showIsotherm = !!state.isotherm_mode;
+    const showFlow = !!state.optical_flow_mode;
+    const any = showThreshold || showIsotherm || showFlow;
+    if (parametersPanel) {
+        parametersPanel.classList.toggle('active', any);
     }
+    const gT = document.getElementById('paramGroupThreshold');
+    const gI = document.getElementById('paramGroupIsotherm');
+    const gF = document.getElementById('paramGroupFlow');
+    if (gT) gT.classList.toggle('active', showThreshold);
+    if (gI) gI.classList.toggle('active', showIsotherm);
+    if (gF) gF.classList.toggle('active', showFlow);
 }
 
 function updateStatusBadges() {
@@ -1164,8 +1382,10 @@ function updateStatusBadges() {
     const fpsText = document.getElementById('badge_fps_text');
     if (fpsDot && fpsText) {
         fpsDot.classList.add('active');
-        fpsText.textContent = '50 Hz';
+        const label = measuredStreamHz ? `${measuredStreamHz} Hz` : '~50 Hz';
+        fpsText.textContent = label;
     }
+    updateSystemBadge();
 }
 
 function updateRustBadge() {
@@ -1428,7 +1648,7 @@ async function setMotionBurstRecording(wantOn) {
         }
         applyMotionAlertsStatus(data);
     } catch (e) {
-        alert(e.message || String(e));
+        showToast(e.message || String(e), { variant: 'error' });
         refreshMotionAlertsStatus();
     } finally {
         motionBurstToggleBusy = false;
@@ -1490,7 +1710,7 @@ async function setMotionSnapshotQuotaMb(mb) {
         }
         applyMotionAlertsStatus(data);
     } catch (e) {
-        alert(e.message || String(e));
+        showToast(e.message || String(e), { variant: 'error' });
         refreshMotionAlertsStatus();
     } finally {
         motionSnapshotQuotaBusy = false;
@@ -1521,6 +1741,8 @@ function updateVideoMotionOutline() {
     const storage = motionAlertsStatus.storage || {};
     const recording = !!motionAlertsStatus.armed && !!storage.motion_active;
     frame.classList.toggle('motion-recording', recording);
+    const recLabel = document.getElementById('videoRecordingLabel');
+    if (recLabel) recLabel.hidden = !recording;
 }
 
 function applyMotionAlertsStatus(data) {
@@ -1565,7 +1787,7 @@ async function setMotionAlertsArmed(wantOn) {
         }
         applyMotionAlertsStatus(data);
     } catch (e) {
-        alert(e.message || String(e));
+        showToast(e.message || String(e), { variant: 'error' });
         refreshMotionAlertsStatus();
     } finally {
         motionAlertsToggleBusy = false;
@@ -1682,7 +1904,9 @@ async function refreshMotionSnapshotsGallery() {
 }
 
 async function deleteMotionSnapshot(name) {
-    if (!name || !confirm(`Delete snapshot ${name}?`)) return;
+    if (!name) return;
+    const ok = await showConfirm(`Delete snapshot ${name}?`, { title: 'Delete snapshot', confirmLabel: 'Delete' });
+    if (!ok) return;
     try {
         const resp = await fetch(`/motion-alerts/snapshots/${encodeURIComponent(name)}`, {
             method: 'DELETE',
@@ -1692,14 +1916,15 @@ async function deleteMotionSnapshot(name) {
         if (motionBurstReviewId === name) closeMotionBurstReview();
         await refreshMotionSnapshotsGallery();
     } catch (e) {
-        alert(e.message || String(e));
+        showToast(e.message || String(e), { variant: 'error' });
     }
 }
 
 async function clearAllMotionSnapshots() {
     const n = motionSnapshotsList.length;
     if (!n) return;
-    if (!confirm(`Delete all ${n} motion snapshots? This cannot be undone.`)) return;
+    const okAll = await showConfirm(`Delete all ${n} motion snapshots? This cannot be undone.`, { title: 'Clear snapshots', confirmLabel: 'Delete all' });
+    if (!okAll) return;
     try {
         const resp = await fetch('/motion-alerts/snapshots', { method: 'DELETE' });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1707,7 +1932,7 @@ async function clearAllMotionSnapshots() {
         closeMotionBurstReview();
         await refreshMotionSnapshotsGallery();
     } catch (e) {
-        alert(e.message || String(e));
+        showToast(e.message || String(e), { variant: 'error' });
     }
 }
 
@@ -1803,7 +2028,7 @@ async function openMotionBurstReview(item) {
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         motionBurstManifest = await resp.json();
     } catch (e) {
-        alert(e.message || String(e));
+        showToast(e.message || String(e), { variant: 'error' });
         motionBurstManifest = null;
         motionBurstReviewId = null;
         return;
@@ -1912,7 +2137,7 @@ async function setCloudflareTunnelEnabled(wantOn) {
     } catch (e) {
         console.error('Cloudflare toggle failed:', e);
         if (toggle) toggle.checked = !!cloudflareStatus.running;
-        alert(e.message || String(e));
+        showToast(e.message || String(e), { variant: 'error' });
         refreshCloudflareStatus();
     } finally {
         cloudflareToggleBusy = false;
@@ -1937,7 +2162,9 @@ function switchCamera(newCameraId) {
 
 // Button handlers
 for (const [key, mode] of Object.entries(buttons)) {
-    document.getElementById('btn_' + key).addEventListener('click', () => {
+    const modeBtn = document.getElementById('btn_' + key);
+    if (!modeBtn) continue;
+    modeBtn.addEventListener('click', () => {
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({
                 action: 'toggle_mode',
@@ -1987,6 +2214,26 @@ document.getElementById('slider_isotherm_max').addEventListener('change', (e) =>
         }));
     }
 });
+
+const sliderStabSmooth = document.getElementById('slider_stabilize_smooth');
+if (sliderStabSmooth) {
+    sliderStabSmooth.addEventListener('input', (e) => {
+        const lab = document.getElementById('stab_smooth');
+        const v = parseInt(e.target.value, 10) / 100;
+        if (lab) lab.textContent = v.toFixed(2);
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+                action: 'set_param',
+                param: 'stabilize_smooth',
+                value: v,
+            }));
+        }
+    });
+}
+
+bindParamSlider('slider_heat_seeker_max_boxes', 'heat_seeker_max_boxes', { round: true });
+bindParamSlider('slider_heat_seeker_min_brightness', 'heat_seeker_min_brightness', { round: true });
+bindParamSlider('slider_optical_flow_threshold', 'optical_flow_threshold', { round: true });
 
 // Palette cycling
 document.getElementById('btn_palette_prev').addEventListener('click', () => {
@@ -2057,8 +2304,32 @@ if (videoStreamEl) {
         const deg = slider ? Number(slider.value) : loadSavedVideoRotation();
         applyVideoRotation(deg);
     };
-    videoStreamEl.addEventListener('load', refreshRotationLayout);
+    videoStreamEl.addEventListener('load', () => {
+        refreshRotationLayout();
+        const now = performance.now();
+        streamFrameTimes.push(now);
+        if (streamFrameTimes.length > 12) streamFrameTimes.shift();
+        if (streamFrameTimes.length >= 4) {
+            const span = streamFrameTimes[streamFrameTimes.length - 1] - streamFrameTimes[0];
+            if (span > 0) {
+                measuredStreamHz = Math.round(((streamFrameTimes.length - 1) / span) * 1000);
+                updateStatusBadges();
+            }
+        }
+        if (!cameraCaptureDisabled && currentCamera !== null) {
+            updateVideoStreamOverlay({ wsOpen: ws && ws.readyState === WebSocket.OPEN, captureDisabled: false, connected: true });
+        }
+    });
     window.addEventListener('resize', refreshRotationLayout);
+}
+
+const btnVideoReconnect = document.getElementById('btn_video_reconnect');
+if (btnVideoReconnect) {
+    btnVideoReconnect.addEventListener('click', () => {
+        fetch('/reconnect', { method: 'POST' })
+            .then(() => showToast('Camera reconnect requested', { variant: 'success' }))
+            .catch((e) => showToast(e.message || 'Reconnect failed', { variant: 'error' }));
+    });
 }
 initVideoRotationFromServer();
 
@@ -2290,7 +2561,21 @@ initVideoTouchPadControls();
 const keyPressState = {};
 
 document.addEventListener('keydown', (e) => {
+    if (shouldIgnoreKeyboardShortcut(e)) return;
     const key = e.key.toLowerCase();
+
+    if ((key === '=' || key === '+') && ws && ws.readyState === WebSocket.OPEN) {
+        const cur = state.threshold_value !== undefined ? state.threshold_value : 127;
+        ws.send(JSON.stringify({ action: 'set_param', param: 'threshold_value', value: Math.min(255, cur + 5) }));
+        e.preventDefault();
+        return;
+    }
+    if (key === '-' && ws && ws.readyState === WebSocket.OPEN) {
+        const cur = state.threshold_value !== undefined ? state.threshold_value : 127;
+        ws.send(JSON.stringify({ action: 'set_param', param: 'threshold_value', value: Math.max(0, cur - 5) }));
+        e.preventDefault();
+        return;
+    }
 
     if (buttons[key] && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
@@ -2366,24 +2651,16 @@ function updateCameraStatus(data) {
     if (typeof data.capture_disabled === 'boolean') {
         cameraCaptureDisabled = data.capture_disabled;
     }
+    if (typeof data.connected === 'boolean' && data.camera_id !== undefined) {
+        currentCamera = data.connected ? data.camera_id : currentCamera;
+    }
     updateCameraCaptureSettingsUI();
     updateStatusBadges();
-
-    const indicator = document.getElementById('statusIndicator');
-    const message = document.getElementById('statusMessage');
-
-    if (indicator && message) {
-        if (data.capture_disabled) {
-            indicator.style.background = '#886622';
-            message.textContent = 'Camera capture disabled';
-        } else if (data.connected) {
-            indicator.style.background = '#00aa00';
-            message.textContent = '✓ Camera Connected';
-        } else {
-            indicator.style.background = '#ff4444';
-            message.textContent = '✗ Camera Disconnected';
-        }
-    }
+    updateVideoStreamOverlay({
+        wsOpen: ws && ws.readyState === WebSocket.OPEN,
+        captureDisabled: cameraCaptureDisabled,
+        connected: data.connected,
+    });
 }
 
 function updateCameraCaptureSettingsUI() {
@@ -2619,14 +2896,14 @@ function requestWifiModeSwitch() {
         .then((r) => r.json())
         .then((instructions) => {
             if (instructions.error) {
-                alert(instructions.error);
+                showToast(instructions.error, { variant: 'error' });
                 return;
             }
             openWifiConfirm(target, instructions);
         })
         .catch((e) => {
             console.error('WiFi instructions error:', e);
-            alert('Could not load WiFi switch instructions.');
+            showToast('Could not load WiFi switch instructions.', { variant: 'error' });
         });
 }
 
@@ -2645,7 +2922,7 @@ function confirmWifiModeSwitch() {
         .then((data) => {
             if (data.wifi) applyWifiStatus(data.wifi);
             if (data.status === 'error' || data.status === 'busy') {
-                alert(data.message || 'WiFi switch failed');
+                showToast(data.message || 'WiFi switch failed', { variant: 'error' });
                 if (confirmBtn) {
                     confirmBtn.disabled = false;
                     confirmBtn.textContent = 'Switch Mode';
@@ -2681,6 +2958,7 @@ function confirmWifiModeSwitch() {
 
 function openSettings() {
     settingsOverlay.classList.add('active');
+    initSettingsTabs();
     syncAccentSwatches();
     refreshWifiStatus();
     refreshSoftwareStatus();
@@ -2691,14 +2969,33 @@ function closeSettings() {
     settingsOverlay.classList.remove('active');
 }
 
-settingsBtn.addEventListener('click', openSettings);
-closeSettingsBtn.addEventListener('click', closeSettings);
+if (settingsBtn) settingsBtn.addEventListener('click', openSettings);
+if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', closeSettings);
 
-settingsOverlay.addEventListener('click', (e) => {
-    if (e.target === settingsOverlay) {
-        closeSettings();
-    }
-});
+const headerOverflowBtn = document.getElementById('btn_header_overflow');
+const headerOverflowMenu = document.getElementById('headerOverflowMenu');
+if (headerOverflowBtn && headerOverflowMenu) {
+    headerOverflowBtn.addEventListener('click', () => {
+        const open = headerOverflowMenu.hidden;
+        headerOverflowMenu.hidden = !open;
+        headerOverflowBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+        if (headerOverflowMenu.hidden) return;
+        if (!headerOverflowMenu.contains(e.target) && e.target !== headerOverflowBtn) {
+            headerOverflowMenu.hidden = true;
+            headerOverflowBtn.setAttribute('aria-expanded', 'false');
+        }
+    });
+}
+
+if (settingsOverlay) {
+    settingsOverlay.addEventListener('click', (e) => {
+        if (e.target === settingsOverlay) {
+            closeSettings();
+        }
+    });
+}
 
 // Connect / QR modal
 const connectOverlay = document.getElementById('connectOverlay');
@@ -2830,6 +3127,14 @@ if (connectOverlay) {
         if (e.target === connectOverlay) closeConnect();
     });
 }
+
+const btnSettingsOverflow = document.getElementById('btn_settings_overflow');
+if (btnSettingsOverflow) btnSettingsOverflow.addEventListener('click', openSettings);
+const btnConnectOverflow = document.getElementById('btn_connect_overflow');
+if (btnConnectOverflow && connectBtn) btnConnectOverflow.addEventListener('click', () => connectBtn.click());
+const btnHelpOverflow = document.getElementById('btn_help_overflow');
+const helpBtnMain = document.getElementById('btn_help');
+if (btnHelpOverflow && helpBtnMain) btnHelpOverflow.addEventListener('click', () => helpBtnMain.click());
 
 // Motor control modal
 const motorOverlay = document.getElementById('motorOverlay');
@@ -3454,13 +3759,33 @@ function buildBadgeTipContent(kind) {
     }
 
     if (kind === 'fps') {
+        const rate = measuredStreamHz ? `${measuredStreamHz} Hz measured` : '~50 Hz target';
         return {
             title: 'Stream rate',
-            summary: 'The MJPEG stream targets ~50 Hz for responsive thermal video over WiFi.',
+            summary: `MJPEG stream: ${rate}.`,
             body: tipList([
                 'Actual FPS depends on camera, WiFi link quality, and browser load.',
                 'If video stutters, move closer to the AP / use Ethernet, or reduce concurrent clients.',
                 'Open network AP URL on the Pi hotspot: <code>http://192.168.12.1/</code>',
+            ]),
+        };
+    }
+
+    if (kind === 'system') {
+        const gp = connectedGamepads && connectedGamepads.length > 0
+            ? connectedGamepads[activeGamepadIndex]?.id || 'Browser gamepad'
+            : 'None';
+        const tunnel = cloudflareStatus.running
+            ? (cloudflareStatus.url || 'Starting…')
+            : 'Off';
+        return {
+            title: 'System details',
+            summary: 'Gamepad, remote access, and stream rate.',
+            body: tipList([
+                `<strong>Gimbal daemon:</strong> ${rustStatus.running ? 'Running' : 'Down — motors need make on-the-pi-rust-daemon'}`,
+                `<strong>Browser gamepad:</strong> ${gp}`,
+                `<strong>Cloudflare tunnel:</strong> ${tunnel}`,
+                `<strong>Stream:</strong> ${measuredStreamHz ? measuredStreamHz + ' Hz' : '~50 Hz'}`,
             ]),
         };
     }
@@ -3533,8 +3858,38 @@ document.addEventListener('keydown', (e) => {
         }
     }
     if (e.key !== 'Escape') return;
+    const generic = document.getElementById('genericConfirmOverlay');
+    if (generic && generic.classList.contains('active')) {
+        generic.classList.remove('active');
+        if (genericConfirmResolve) genericConfirmResolve(false);
+        e.preventDefault();
+        return;
+    }
     if (badgeTipsOverlay && badgeTipsOverlay.classList.contains('active')) {
         closeBadgeTips();
+        e.preventDefault();
+        return;
+    }
+    const helpO = document.getElementById('helpOverlay');
+    if (helpO && helpO.classList.contains('active')) {
+        closeHelp();
+        e.preventDefault();
+        return;
+    }
+    if (settingsOverlay && settingsOverlay.classList.contains('active')) {
+        closeSettings();
+        e.preventDefault();
+        return;
+    }
+    const connectO = document.getElementById('connectOverlay');
+    if (connectO && connectO.classList.contains('active')) {
+        connectO.classList.remove('active');
+        e.preventDefault();
+        return;
+    }
+    const motorO = document.getElementById('motorOverlay');
+    if (motorO && motorO.classList.contains('active')) {
+        motorO.classList.remove('active');
         e.preventDefault();
     }
 });
@@ -3553,7 +3908,8 @@ const reconnectBtnSettings = document.getElementById('btn_reconnect_settings');
 if (reconnectBtnSettings) {
     reconnectBtnSettings.addEventListener('click', () => {
         fetch('/reconnect', { method: 'POST' })
-            .catch(e => console.error('Reconnect error:', e));
+            .then(() => showToast('Camera reconnect requested', { variant: 'success' }))
+            .catch((e) => showToast(e.message || 'Reconnect failed', { variant: 'error' }));
     });
 }
 
@@ -3604,7 +3960,7 @@ function confirmPoweroff() {
                 applyWifiStatus({ powering_off: true });
             }
             if (data.status === 'error') {
-                alert(data.message || 'Shutdown failed');
+                showToast(data.message || 'Shutdown failed', { variant: 'error' });
                 if (confirmBtn) {
                     confirmBtn.disabled = false;
                     confirmBtn.textContent = 'Shut down';
@@ -4248,14 +4604,14 @@ function bluetoothDisconnect(address) {
     }
 }
 
-function bluetoothRemove(address) {
-    if (confirm(`Remove (unpair) device ${address} from this robot?`)) {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({
-                action: 'bluetooth_remove',
-                address: address
-            }));
-        }
+async function bluetoothRemove(address) {
+    const ok = await showConfirm(`Remove (unpair) device ${address} from this robot?`, { title: 'Remove device', confirmLabel: 'Remove' });
+    if (!ok) return;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+            action: 'bluetooth_remove',
+            address: address
+        }));
     }
 }
 
@@ -4298,5 +4654,8 @@ if (chkHideUnknown) {
         updateBluetoothUI();
     });
 }
+
+initPaletteSwatches();
+initSettingsTabs();
 
 connectWebSocket();

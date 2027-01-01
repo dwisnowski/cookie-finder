@@ -1,55 +1,59 @@
 {% from "macros/ui.html" import button_grid %}
         <div class="controls" id="panelControls">
             <div class="section">
-                <div class="section-title">Detection Modes</div>
+                <div class="section-title">Detection modes</div>
+                <p class="section-hint">Only one detection mode runs at a time. <strong>Motion</strong> overlays boxes; <strong>Motion alerts</strong> (bell badge) records and notifies.</p>
                 {{ button_grid([
-                    ("btn_h", "H: Heat Seeker", "Heat Seeker Mode"),
-                    ("btn_c", "C: Cluster", "Heat Cluster Mode"),
-                    ("btn_m", "M: Motion", "Motion Detection"),
-                    ("btn_p", "P: Palette", "Palette/Thermal Colors"),
-                    ("btn_t", "T: Threshold", "Threshold"),
-                    ("btn_y", "Y: YOLO", "YOLO AI"),
-                    ("btn_f", "F: Flow", "Optical Flow"),
-                    ("btn_i", "I: Isotherm", "Isotherm"),
+                    ("btn_h", "Heat Seeker", "Heat Seeker (keyboard H)"),
+                    ("btn_c", "Cluster", "Heat Cluster (keyboard C)"),
+                    ("btn_m", "Motion", "Motion overlay (keyboard M)"),
+                    ("btn_p", "Palette", "Thermal palette (keyboard P)"),
+                    ("btn_t", "Threshold", "Threshold (keyboard T)"),
+                    ("btn_y", "YOLO", "YOLO detection (keyboard Y)"),
+                    ("btn_f", "Flow", "Optical flow (keyboard F)"),
+                    ("btn_i", "Isotherm", "Isotherm band (keyboard I)"),
                 ]) }}
+                <div class="mode-params mode-params-heat-seeker" id="modeParamsHeatSeeker" hidden>
+                    <div class="slider-group">
+                        <div class="slider-label">Max boxes: <span id="val_heat_seeker_boxes">5</span></div>
+                        <input type="range" min="1" max="15" value="5" id="slider_heat_seeker_max_boxes" aria-label="Heat seeker max boxes">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-label">Min brightness: <span id="val_heat_seeker_brightness">50</span></div>
+                        <input type="range" min="0" max="255" value="50" id="slider_heat_seeker_min_brightness" aria-label="Heat seeker minimum brightness">
+                    </div>
+                </div>
             </div>
 
             <div class="section">
                 <div class="section-title">Enhancements</div>
                 {{ button_grid([
-                    ("btn_d", "D: Denoise", "Denoise"),
-                    ("btn_o", "O: Normalize", "Normalize"),
-                    ("btn_e", "E: Enhance", "Enhance"),
-                    ("btn_u", "U: Upscale", "Upscale"),
+                    ("btn_d", "Denoise", "Denoise (keyboard D)"),
+                    ("btn_o", "Normalize", "Normalize (keyboard O)"),
+                    ("btn_e", "Enhance", "Enhance details (keyboard E)"),
+                    ("btn_u", "Upscale", "Upscale 2× (keyboard U)"),
                 ]) }}
             </div>
 
             <div class="section">
                 <div class="section-title">Stabilization</div>
                 {{ button_grid([
-                    ("btn_s", "S: Stabilize", "Stabilize"),
-                    ("btn_x", "X: Super Stab", "Super Stab"),
+                    ("btn_s", "Stabilize", "Stabilize (keyboard S)"),
+                    ("btn_x", "Super Stab", "Super stabilize (keyboard X)"),
                 ]) }}
 
                 <div class="slider-group">
                     <div class="slider-label">Strength: <span id="stab_strength">1.0</span></div>
-                    <input type="range" min="0" max="100" value="100" id="slider_stabilize_strength">
+                    <input type="range" min="0" max="100" value="100" id="slider_stabilize_strength" aria-label="Stabilization strength">
+                </div>
+                <div class="slider-group">
+                    <div class="slider-label">Smoothing: <span id="stab_smooth">0.7</span></div>
+                    <input type="range" min="0" max="99" value="70" id="slider_stabilize_smooth" aria-label="Stabilization smoothing">
                 </div>
             </div>
 
             <div class="section">
                 <div class="section-title">Display</div>
-                <button class="btn" id="btn_w" style="width: 100%; margin-bottom: 8px;">W: Show Text</button>
-
-                <div class="slider-group" style="margin-top: 12px;">
-                    <div class="slider-label">Video rotation: <span id="val_video_rotation">270°</span></div>
-                    <input type="range" min="0" max="359" value="270" step="1" id="slider_video_rotation" class="video-rotation-slider" title="Rotate video stream">
-                </div>
-                <div class="button-grid" style="grid-template-columns: 1fr 1fr 1fr 1fr;">
-                    <button class="btn" id="btn_rotate_ccw" title="Rotate −90°">−90°</button>
-                    <button class="btn" id="btn_rotate_cw" title="Rotate +90°">+90°</button>
-                    <button class="btn" id="btn_rotate_180" title="Rotate 180°">180°</button>
-                    <button class="btn" id="btn_rotate_reset" title="Reset rotation">0°</button>
-                </div>
+                <button class="btn btn-block" id="btn_w" type="button" title="Toggle on-frame status text (keyboard W)">Show text overlay</button>
             </div>
         </div>

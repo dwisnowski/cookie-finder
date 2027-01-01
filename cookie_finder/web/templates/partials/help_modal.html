@@ -1,20 +1,32 @@
 {% from "macros/ui.html" import shortcut_section, shortcut_items %}
-    <!-- Help Modal -->
-    <div id="helpOverlay" class="modal-overlay">
-        <div class="modal-content">
-            <button class="modal-close" id="closeHelpBtn">&times;</button>
-            <div class="modal-header">⌨️ Keyboard Shortcuts</div>
-            <p class="help-cmd-intro">Click any shortcut row for a short explanation of what it does.</p>
+    <div id="helpOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+        <div class="modal-content help-modal-content">
+            <button class="modal-close" id="closeHelpBtn" type="button" aria-label="Close help">&times;</button>
+            <div class="modal-header" id="helpModalTitle">Help</div>
 
-            {{ shortcut_section("Detection Modes", [
-                ("H", "Heat Seeker Mode", "heat_seeker"),
-                ("C", "Heat Cluster Mode", "heat_cluster"),
-                ("M", "Motion Detection", "motion"),
-                ("P", "Palette / Thermal Colors", "palette"),
-                ("T", "Threshold Mode", "threshold"),
-                ("Y", "YOLO AI Detection", "yolo"),
+            <div class="modal-section">
+                <div class="modal-section-title">Quick start</div>
+                <ul class="badge-tips-list">
+                    <li><strong>Live video</strong> is the main view. Status badges show camera, gimbal, WiFi, and motion alerts.</li>
+                    <li><strong>Aim</strong> the camera with the left panel (desktop), the joystick icon on phone, or arrow keys.</li>
+                    <li>Pick one <strong>detection mode</strong> on the right — Heat Seeker, Motion overlay, Palette, and others. Enhancements can stack on top.</li>
+                    <li><strong>Motion alerts</strong> (bell badge) record snapshots and can push to your phone — separate from the Motion <em>overlay</em> mode.</li>
+                    <li><strong>Connect</strong> shows a QR code and URLs for other devices on the same network.</li>
+                    <li>If the feed is black, open <strong>Settings → Camera</strong> and tap <strong>Reconnect</strong>, or check that capture is enabled.</li>
+                </ul>
+            </div>
+
+            <p class="help-cmd-intro">Click any shortcut row below for details.</p>
+
+            {{ shortcut_section("Detection modes", [
+                ("H", "Heat Seeker", "heat_seeker"),
+                ("C", "Heat Cluster", "heat_cluster"),
+                ("M", "Motion overlay", "motion"),
+                ("P", "Palette", "palette"),
+                ("T", "Threshold", "threshold"),
+                ("Y", "YOLO", "yolo"),
                 ("F", "Optical Flow", "optical_flow"),
-                ("I", "Isotherm Mode", "isotherm"),
+                ("I", "Isotherm", "isotherm"),
             ]) }}
 
             {{ shortcut_section("Enhancements", [
@@ -24,97 +36,41 @@
                 ("U", "Upscale", "upscale"),
             ]) }}
 
-            {{ shortcut_section("Stabilization & Display", [
+            {{ shortcut_section("Stabilization & display", [
                 ("S", "Stabilize", "stabilize"),
                 ("X", "Super Stabilize", "super_stabilize"),
-                ("W", "Show Text Overlay", "show_text"),
+                ("W", "Show text overlay", "show_text"),
+                ("=", "Raise threshold (+5)", "threshold"),
+                ("−", "Lower threshold (−5)", "threshold"),
             ]) }}
 
-            {{ shortcut_section("Color Palette", [
-                ("[", "Previous Palette", "palette_prev"),
-                ("]", "Next Palette", "palette_next"),
+            {{ shortcut_section("Palette", [
+                ("[", "Previous palette", "palette_prev"),
+                ("]", "Next palette", "palette_next"),
             ]) }}
 
             <div class="modal-section">
-                <div class="modal-section-title">Motor / Pan-Tilt Control</div>
+                <div class="modal-section-title">Aiming</div>
                 {{ shortcut_items([
-                    ("↑", "Tilt Up (max +60°)", "motor_up"),
-                    ("↓", "Tilt Down (max -60°)", "motor_down"),
-                    ("←", "Pan Left (max -150°)", "motor_left"),
-                    ("→", "Pan Right (max +150°)", "motor_right"),
-                    ("ZERO", "Set current position as 0°, 0° (graph center)", "motor_zero"),
-                    ("HOME", "Return to the zeroed home position", "motor_home"),
+                    ("↑ ↓ ← →", "Pan / tilt while held (0–150° pan, 0–60° tilt)", "motor_up"),
+                    ("Set zero", "Save current aim as the graph origin", "motor_zero"),
+                    ("Home", "Return to the zeroed home position", "motor_home"),
                 ]) }}
-                <div style="margin-top: 10px; padding: 10px; background: rgba(45, 55, 72, 0.5); border-radius: var(--radius-md); font-size: 11px; color: var(--text-tertiary); border: 1px solid var(--border-color);">
-                    Visual crosshair shows pan/tilt relative to the ZERO origin (centered on the graph). ZERO saves that origin; HOME moves back to it.
-                </div>
             </div>
 
-            <div class="modal-section">
-                <div class="modal-section-title">Pi Make Commands <span class="help-cmd-tag">make on-the-pi-help</span></div>
-                <p class="help-cmd-intro">Run these on the Orange Pi from the repo root. Full list: <code>make on-the-pi-help</code>.</p>
-
-                <div class="help-cmd-group-title">Installation</div>
-                <div class="help-cmd-list">
-                    <div class="help-cmd-row"><code>make on-the-pi-install</code><span>uv sync — core dependencies</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-install-yolo</code><span>uv sync with YOLO/PyTorch extras</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-init</code><span>Bluetooth group permissions</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-tool-setup</code><span>apt build deps + Rust/cargo</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-init-wifi</code><span>WiFi AP deps + captive DNS + button/LED</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-init-cloudflare-tunnel</code><span>Install cloudflared quick tunnel (free trycloudflare.com)</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-mdns</code><span>Hostname + Avahi for cookie-finder.local</span></div>
-                </div>
-
-                <div class="help-cmd-group-title">Running</div>
+            <details class="help-advanced">
+                <summary>Developer reference (Pi commands)</summary>
+                <p class="help-cmd-intro">Run on the Orange Pi from the project root. Full list: <code>make on-the-pi-help</code>.</p>
                 <div class="help-cmd-list">
                     <div class="help-cmd-row"><code>make on-the-pi-run</code><span>Web server (foreground)</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-run-web</code><span>Web server on :80 / :443</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-web-daemon</code><span>Install/start web systemd service</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-web-daemon-status</code><span>Web service status</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-web-url</code><span>Print device IP(s) + URL</span></div>
+                    <div class="help-cmd-row"><code>make on-the-pi-web-daemon</code><span>Install/start web service on :80 / :443</span></div>
+                    <div class="help-cmd-row"><code>make on-the-pi-rust-daemon</code><span>Gimbal motors service</span></div>
+                    <div class="help-cmd-row"><code>make on-the-pi-wifi-status</code><span>WiFi mode and IPs</span></div>
                 </div>
+            </details>
 
-                <div class="help-cmd-group-title">WiFi</div>
-                <div class="help-cmd-list">
-                    <div class="help-cmd-row"><code>make on-the-pi-wifi-status</code><span>Mode + IP addresses</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-wifi-configure-clients</code><span>Save NM profiles from .wifi.env</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-wifi-fix</code><span>Recover wedged client WiFi</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-wifi-gpio-daemon</code><span>WiFi button + LED service</span></div>
-                </div>
-
-                <div class="help-cmd-group-title">Cloudflare Tunnel</div>
-                <div class="help-cmd-list">
-                    <div class="help-cmd-row"><code>make on-the-pi-cloudflare-tunnel-start</code><span>Start quick tunnel (or use Settings toggle)</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-cloudflare-tunnel-stop</code><span>Stop + disable quick tunnel (or Settings toggle)</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-cloudflare-tunnel-status</code><span>Show quick tunnel status + URL</span></div>
-                </div>
-
-                <div class="help-cmd-group-title">Camera</div>
-                <div class="help-cmd-list">
-                    <div class="help-cmd-row"><code>make on-the-pi-find-camera</code><span>Detect /dev/video* devices</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-list-devices</code><span>List UVC device controls</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-list-controls</code><span>List camera control names</span></div>
-                </div>
-
-                <div class="help-cmd-group-title">Rust gimbal daemon</div>
-                <div class="help-cmd-list">
-                    <div class="help-cmd-row"><code>make on-the-pi-rust-build</code><span>Native release build</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-rust-daemon</code><span>Install/start cookie-finder.service</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-rust-daemon-status</code><span>Show systemd status</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-rust-daemon-stop</code><span>Stop systemd service</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-rust-keyboard</code><span>Keyboard pan/tilt + wiring tools</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-test-motors</code><span>Motor smoke test via daemon IPC</span></div>
-                </div>
-
-                <div class="help-cmd-group-title">Maintenance</div>
-                <div class="help-cmd-list">
-                    <div class="help-cmd-row"><code>make on-the-pi-armbian-home-screen</code><span>Print Armbian MOTD</span></div>
-                    <div class="help-cmd-row"><code>make on-the-pi-clean</code><span>Remove Python cache files</span></div>
-                </div>
-            </div>
-
-            <div style="text-align: center; margin-top: 20px; font-size: 12px; color: var(--text-tertiary);">
-                <p>Press <strong>?</strong> or click "Help" to close this overlay</p>
+            <div class="help-footer">
+                Press <strong>?</strong> or Escape to close. Header badges also open context tips.
             </div>
         </div>
     </div>

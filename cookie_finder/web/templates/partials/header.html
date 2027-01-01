@@ -3,63 +3,79 @@
             <h1>Cookie Finder</h1>
         </div>
         <div class="header-badges status-rail" role="group" aria-label="System status">
-            <button type="button" class="badge badge-clickable" id="badge_rust" data-badge-tip="rust" title="Rust gimbal daemon — click for tips" aria-label="Rust daemon status">
-                <i class="bi bi-cpu badge-icon" aria-hidden="true"></i>
-                <span class="badge-dot" id="badge_rust_dot"></span>
-                <span class="badge-label" id="badge_rust_text"></span>
-            </button>
-            <button type="button" class="badge badge-clickable" id="badge_gamepad" data-badge-tip="gamepad" title="Gamepad — click for tips" aria-label="Gamepad status">
-                <i class="bi bi-controller badge-icon" aria-hidden="true"></i>
-                <span class="badge-dot" id="badge_gamepad_dot"></span>
-                <span class="badge-label" id="badge_gamepad_text"></span>
-            </button>
             <button type="button" class="badge badge-clickable" id="badge_camera" data-badge-tip="camera" title="Camera — click for tips" aria-label="Camera status">
                 <i class="bi bi-camera-video badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_camera_dot"></span>
                 <span class="badge-label" id="badge_camera_text"></span>
+            </button>
+            <button type="button" class="badge badge-clickable" id="badge_rust" data-badge-tip="rust" title="Gimbal motors — click for tips" aria-label="Gimbal daemon status">
+                <i class="bi bi-joystick badge-icon" aria-hidden="true"></i>
+                <span class="badge-dot" id="badge_rust_dot"></span>
+                <span class="badge-label" id="badge_rust_text"></span>
             </button>
             <button type="button" class="badge badge-clickable" id="badge_wifi" data-badge-tip="wifi" title="WiFi mode — click for tips" aria-label="WiFi status">
                 <i class="bi bi-wifi badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_wifi_dot"></span>
                 <span class="badge-label" id="badge_wifi_text">—</span>
             </button>
-            <button type="button" class="badge badge-clickable" id="badge_cloudflare" data-badge-tip="cloudflare" title="Cloudflare Tunnel — click for tips" aria-label="Cloudflare Tunnel status">
-                <i class="bi bi-cloud badge-icon" aria-hidden="true"></i>
-                <span class="badge-dot" id="badge_cloudflare_dot"></span>
-                <span class="badge-label" id="badge_cloudflare_text"></span>
-            </button>
             <button type="button" class="badge badge-clickable" id="badge_motion_alerts" data-badge-tip="motion_alerts" title="Motion alerts — click for tips" aria-label="Motion alerts status">
                 <i class="bi bi-bell badge-icon" aria-hidden="true"></i>
                 <span class="badge-dot" id="badge_motion_alerts_dot"></span>
                 <span class="badge-label" id="badge_motion_alerts_text">Setup</span>
             </button>
-            <button type="button" class="badge badge-clickable" id="badge_fps" data-badge-tip="fps" title="Stream rate — click for tips" aria-label="Stream rate">
-                <i class="bi bi-speedometer2 badge-icon" aria-hidden="true"></i>
-                <span class="badge-dot badge-dot active" id="badge_fps_dot"></span>
-                <span class="badge-label" id="badge_fps_text">50 Hz</span>
+            <button type="button" class="badge badge-clickable badge-system" id="badge_system" data-badge-tip="system" title="More system status — click for details" aria-label="System status details">
+                <i class="bi bi-hdd-stack badge-icon" aria-hidden="true"></i>
+                <span class="badge-dot" id="badge_system_dot"></span>
+                <span class="badge-label">More</span>
+            </button>
+            <button type="button" class="badge badge-sr-only" id="badge_gamepad" data-badge-tip="gamepad" tabindex="-1" aria-hidden="true">
+                <span class="badge-dot" id="badge_gamepad_dot"></span>
+                <span class="badge-label" id="badge_gamepad_text"></span>
+            </button>
+            <button type="button" class="badge badge-sr-only" id="badge_cloudflare" data-badge-tip="cloudflare" tabindex="-1" aria-hidden="true">
+                <span class="badge-dot" id="badge_cloudflare_dot"></span>
+                <span class="badge-label" id="badge_cloudflare_text"></span>
+            </button>
+            <button type="button" class="badge badge-sr-only" id="badge_fps" data-badge-tip="fps" tabindex="-1" aria-hidden="true">
+                <span class="badge-dot" id="badge_fps_dot"></span>
+                <span class="badge-label" id="badge_fps_text"></span>
             </button>
         </div>
         <div class="header-actions">
-            <button type="button" class="header-help" id="btn_toggle_motor" title="Hide motor panel" aria-label="Show or hide motor panel" aria-pressed="true" aria-controls="panelMotor">
+            <button type="button" class="header-help" id="btn_toggle_motor" title="Hide aim panel" aria-label="Show or hide aim panel" aria-pressed="true" aria-controls="panelMotor">
                 <i class="bi bi-joystick" aria-hidden="true"></i>
             </button>
             <button type="button" class="header-help" id="btn_toggle_controls" title="Hide detection controls" aria-label="Show or hide detection controls panel" aria-pressed="true" aria-controls="panelControls">
                 <i class="bi bi-sliders" aria-hidden="true"></i>
             </button>
-            <button type="button" class="header-help" id="btn_toggle_snapshots" title="Show motion snapshots panel" aria-label="Show or hide motion snapshots panel" aria-pressed="false" aria-controls="panelSnapshots">
+            <button type="button" class="header-help" id="btn_toggle_snapshots" title="Show motion snapshots" aria-label="Show or hide motion snapshots drawer" aria-pressed="false" aria-controls="panelSnapshots">
                 <i class="bi bi-images" aria-hidden="true"></i>
             </button>
-            <button class="header-help mobile-only" id="btn_motor" title="Motor control" aria-label="Motor control">
-                <i class="bi bi-joystick"></i>
+            <button type="button" class="header-help mobile-only" id="btn_motor" title="Aim controls" aria-label="Aim controls">
+                <i class="bi bi-joystick" aria-hidden="true"></i>
             </button>
-            <button class="header-help" id="btn_connect" title="Connect" aria-label="Show connect QR code">
-                <i class="bi bi-qr-code"></i>
+            <button type="button" class="header-help header-overflow-toggle mobile-only" id="btn_header_overflow" title="More actions" aria-label="More actions" aria-expanded="false" aria-controls="headerOverflowMenu">
+                <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
             </button>
-            <button class="header-help" id="btn_settings" title="Settings" aria-label="Settings">
-                <i class="bi bi-gear-fill"></i>
+            <div class="header-overflow-menu" id="headerOverflowMenu" hidden>
+                <button type="button" class="header-overflow-item" id="btn_connect_overflow">
+                    <i class="bi bi-qr-code" aria-hidden="true"></i> Connect
+                </button>
+                <button type="button" class="header-overflow-item" id="btn_settings_overflow">
+                    <i class="bi bi-gear-fill" aria-hidden="true"></i> Settings
+                </button>
+                <button type="button" class="header-overflow-item" id="btn_help_overflow">
+                    <i class="bi bi-question-circle-fill" aria-hidden="true"></i> Help
+                </button>
+            </div>
+            <button type="button" class="header-help desktop-header-action" id="btn_connect" title="Connect" aria-label="Show connect QR code">
+                <i class="bi bi-qr-code" aria-hidden="true"></i>
             </button>
-            <button class="header-help" id="btn_help" title="Help" aria-label="Help">
-                <i class="bi bi-question-circle-fill"></i>
+            <button type="button" class="header-help desktop-header-action" id="btn_settings" title="Settings" aria-label="Settings">
+                <i class="bi bi-gear-fill" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="header-help desktop-header-action" id="btn_help" title="Help" aria-label="Help">
+                <i class="bi bi-question-circle-fill" aria-hidden="true"></i>
             </button>
         </div>
     </div>

@@ -2,6 +2,15 @@
             <div class="video-gimbal-row">
                 <div class="video-stream-frame" id="videoStreamFrame">
                     <img id="videoStream" src="/video" alt="Thermal camera feed" class="video-stream">
+                    <div class="video-stream-chrome" aria-hidden="true">
+                        <span class="video-recording-label" id="videoRecordingLabel" hidden>Recording</span>
+                    </div>
+                    <div class="video-state-overlay" id="videoStateOverlay" hidden>
+                        <div class="video-state-card" role="status">
+                            <p class="video-state-text" id="videoStateText">Connecting…</p>
+                            <button type="button" class="btn btn-video-action" id="btn_video_reconnect">Reconnect camera</button>
+                        </div>
+                    </div>
                     <div class="video-touch-pad mobile-only" aria-hidden="true">
                         <span class="touch-zone-spacer"></span>
                         <button type="button" class="touch-zone" data-motor="motor_up" aria-label="Tilt up"></button>
@@ -27,32 +36,39 @@
                     <div class="gimbal-thumb" id="panSliderThumb"></div>
                 </div>
             </div>
-            <div class="status">
-                <div id="statusText">Connecting...</div>
-            </div>
-            <!-- Palette Controls (shown when Palette mode is active) -->
+            <div class="visually-hidden" aria-hidden="true"><div id="statusText">Connecting...</div></div>
             <div class="palette-panel" id="palettePanel">
-                <div style="display: flex; gap: 5px; margin-bottom: 10px;">
-                    <button class="btn" id="btn_palette_prev" style="flex: 1; font-size: 11px;">← Prev</button>
-                    <button class="btn" id="btn_palette_next" style="flex: 1; font-size: 11px;">Next →</button>
-                </div>
-                <div id="currentPaletteInfo" style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); border: 1px solid var(--border-color); font-size: 11px; text-align: center; color: var(--text-secondary); transition: all var(--transition-normal);">
-                    <span id="currentPaletteName">Ironbow</span>
+                <div class="palette-swatch-grid" id="paletteSwatchGrid" role="radiogroup" aria-label="Thermal palette"></div>
+                <div class="palette-panel-actions">
+                    <button class="btn" id="btn_palette_prev" type="button" title="Previous palette">Prev</button>
+                    <div id="currentPaletteInfo" class="palette-current-name">
+                        <span id="currentPaletteName">Ironbow</span>
+                    </div>
+                    <button class="btn" id="btn_palette_next" type="button" title="Next palette">Next</button>
                 </div>
             </div>
-            <!-- Parameters (shown when Isotherm mode is active) -->
             <div class="parameters-panel" id="parametersPanel">
-                <div class="slider-group">
-                    <div class="slider-label">Threshold: <span id="val_threshold">127</span></div>
-                    <input type="range" min="0" max="255" value="127" id="slider_threshold_value">
+                <div class="param-group param-group-threshold" id="paramGroupThreshold">
+                    <div class="slider-group">
+                        <div class="slider-label">Threshold: <span id="val_threshold">127</span></div>
+                        <input type="range" min="0" max="255" value="127" id="slider_threshold_value" aria-label="Threshold value">
+                    </div>
                 </div>
-                <div class="slider-group">
-                    <div class="slider-label">Isotherm Min: <span id="val_isotherm_min">100</span></div>
-                    <input type="range" min="0" max="255" value="100" id="slider_isotherm_min">
+                <div class="param-group param-group-isotherm" id="paramGroupIsotherm">
+                    <div class="slider-group">
+                        <div class="slider-label">Isotherm min: <span id="val_isotherm_min">100</span></div>
+                        <input type="range" min="0" max="255" value="100" id="slider_isotherm_min" aria-label="Isotherm minimum">
+                    </div>
+                    <div class="slider-group">
+                        <div class="slider-label">Isotherm max: <span id="val_isotherm_max">200</span></div>
+                        <input type="range" min="0" max="255" value="200" id="slider_isotherm_max" aria-label="Isotherm maximum">
+                    </div>
                 </div>
-                <div class="slider-group">
-                    <div class="slider-label">Isotherm Max: <span id="val_isotherm_max">200</span></div>
-                    <input type="range" min="0" max="255" value="200" id="slider_isotherm_max">
+                <div class="param-group param-group-flow" id="paramGroupFlow">
+                    <div class="slider-group">
+                        <div class="slider-label">Flow threshold: <span id="val_optical_flow_threshold">100</span></div>
+                        <input type="range" min="0" max="255" value="100" id="slider_optical_flow_threshold" aria-label="Optical flow threshold">
+                    </div>
                 </div>
             </div>
         </div>

@@ -1,11 +1,19 @@
     <!-- Settings Modal -->
-    <div id="settingsOverlay" class="modal-overlay">
-        <div class="modal-content">
-            <button class="modal-close" id="closeSettingsBtn">&times;</button>
-            <div class="modal-header">⚙️ Settings</div>
+    <div id="settingsOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+        <div class="modal-content settings-modal-content">
+            <button class="modal-close" id="closeSettingsBtn" type="button" aria-label="Close settings">&times;</button>
+            <div class="modal-header" id="settingsModalTitle">Settings</div>
+            <nav class="settings-tabs" role="tablist" aria-label="Settings sections">
+                <button type="button" class="settings-tab settings-tab-active" role="tab" data-settings-tab="camera" aria-selected="true">Camera</button>
+                <button type="button" class="settings-tab" role="tab" data-settings-tab="alerts" aria-selected="false">Alerts</button>
+                <button type="button" class="settings-tab" role="tab" data-settings-tab="controllers" aria-selected="false">Controllers</button>
+                <button type="button" class="settings-tab" role="tab" data-settings-tab="network" aria-selected="false">Network</button>
+                <button type="button" class="settings-tab" role="tab" data-settings-tab="device" aria-selected="false">Device</button>
+                <button type="button" class="settings-tab" role="tab" data-settings-tab="appearance" aria-selected="false">Look</button>
+            </nav>
 
             <!-- Accent Color Section -->
-            <div class="settings-panel">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="appearance">
                 <div class="settings-panel-title">Accent Color</div>
                 <div class="accent-swatch-grid" id="accentSwatchGrid" role="radiogroup" aria-label="Accent color">
                     <button type="button" class="accent-swatch" data-accent="amber" style="--swatch:#e09a3e" title="Amber" aria-label="Amber">
@@ -36,7 +44,7 @@
             </div>
 
             <!-- Thermal camera capture (near top — release UVC when idle) -->
-            <div id="settingsThermalCamera" class="settings-panel settings-panel-thermal">
+            <div id="settingsThermalCamera" class="settings-panel settings-panel-thermal settings-tab-panel settings-tab-panel-active" data-settings-tab="camera">
                 <div class="settings-panel-title">Thermal camera</div>
                 <p class="settings-panel-hint">
                     Turn off capture to release the UVC device and stop streaming when the Pi is idle. Reduces sensor wear and USB power draw. Persists across restarts.
@@ -64,10 +72,15 @@
                         Rotates the live stream, snapshot gallery, and push JPEGs. Persists on the Pi (default −90° / 270°).
                     </p>
                 </div>
+                <div class="settings-panel-subsection">
+                    <div class="settings-panel-title" style="font-size: 12px; margin-bottom: 8px;">Camera device</div>
+                    <div id="cameraSelector" class="camera-selector"></div>
+                    <p class="settings-panel-hint" style="margin: 8px 0 0;">Current device index: <span id="currentCameraId">—</span></p>
+                </div>
             </div>
             
             <!-- Joystick Preset Section -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); text-align: center; border: 1px solid var(--border-color);">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="controllers">
                 <div style="color: var(--text-tertiary); margin-bottom: 6px; font-size: 11px; font-weight: bold;">Joystick Preset</div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
                     <button class="btn-preset" id="btn_preset_normal" style="font-size: 10px; padding: 8px;">Normal</button>
@@ -77,7 +90,8 @@
             </div>
             
             <!-- Joystick Axis Mapping Section -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); font-size: 11px; border: 1px solid var(--border-color);">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="controllers">
+                <div class="settings-panel-title">Browser gamepad axes</div>
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Joystick Axis Mapping</div>
                 <div style="margin-bottom: 8px;">
                     <label style="display: block; color: var(--text-secondary); margin-bottom: 3px;">Pan (Horizontal)</label>
@@ -87,7 +101,7 @@
                         <button class="btn-axis" id="btn_pan_axis_2" style="font-size: 10px; padding: 6px;">Right X</button>
                         <button class="btn-axis" id="btn_pan_axis_3" style="font-size: 10px; padding: 6px;">Right Y</button>
                     </div>
-                    <button class="btn-toggle" id="btn_invert_pan" style="font-size: 10px; padding: 4px; margin-top: 4px; width: 100%;">Invert Pan: OFF</button>
+                    <button class="btn-toggle" id="btn_invert_pan" style="font-size: 10px; padding: 4px; margin-top: 4px; width: 100%;">Invert gamepad pan: OFF</button>
                 </div>
                 <div>
                     <label style="display: block; color: var(--text-secondary); margin-bottom: 3px;">Tilt (Vertical)</label>
@@ -97,12 +111,12 @@
                         <button class="btn-axis" id="btn_tilt_axis_2" style="font-size: 10px; padding: 6px;">Right X</button>
                         <button class="btn-axis" id="btn_tilt_axis_3" style="font-size: 10px; padding: 6px;">Right Y</button>
                     </div>
-                    <button class="btn-toggle" id="btn_invert_tilt" style="font-size: 10px; padding: 4px; margin-top: 4px; width: 100%;">Invert Tilt: OFF</button>
+                    <button class="btn-toggle" id="btn_invert_tilt" style="font-size: 10px; padding: 4px; margin-top: 4px; width: 100%;">Invert gamepad tilt: OFF</button>
                 </div>
             </div>
 
             <!-- Pi Bluetooth Gamepad (BlueZ on the robot) -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="controllers">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Pi Bluetooth Gamepad</div>
                 <p class="settings-panel-hint" style="margin: 0 0 10px;">
                     Classic Bluetooth HID on this robot (BlueZ). Separate from a gamepad plugged into your browser/phone.
@@ -145,7 +159,7 @@
             </div>
 
             <!-- WiFi Mode Section -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="network">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">WiFi Mode</div>
                 <div id="wifiModeSummary" style="font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.4;">
                     Detecting WiFi mode…
@@ -157,7 +171,7 @@
             </div>
 
             <!-- Cloudflare Tunnel Section -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="network">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Cloudflare Tunnel</div>
                 <div class="motor-invert-row" style="margin-bottom: 8px;">
                     <label class="motor-invert-toggle" for="toggle_cloudflare_tunnel" style="width: 100%;">
@@ -172,7 +186,7 @@
             </div>
 
             <!-- Motion alerts -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="alerts">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Motion alerts</div>
                 <p style="font-size: 10px; color: var(--text-tertiary); margin: 0 0 10px; line-height: 1.4;">
                     iPhone push on small movement (independent of M mode). Saves local snapshots while motion continues.
@@ -210,7 +224,7 @@
             </div>
 
             <!-- Software Update Section -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); margin-bottom: var(--spacing-md); border: 1px solid var(--border-color);">
+            <div class="settings-panel settings-tab-panel" data-settings-tab="device">
                 <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Software</div>
                 <div id="softwareStatusLine" class="software-status-line">Checking software…</div>
                 <div id="softwareStatusMeta" class="software-status-meta"></div>
@@ -230,15 +244,28 @@
             </div>
             
             <!-- Device Controls Section -->
-            <div style="background: rgba(45, 55, 72, 0.5); padding: var(--spacing-md); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
-                <div style="color: var(--text-tertiary); margin-bottom: 8px; font-weight: bold;">Device Controls</div>
+            <div class="settings-panel settings-tab-panel" data-settings-tab="device">
+                <div class="settings-panel-title">Device controls</div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                    <button class="btn" id="btn_reconnect_settings" style="font-size: 11px; background: linear-gradient(135deg, rgba(170, 102, 0, 0.8) 0%, rgba(200, 120, 0, 0.6) 100%);">Reconnect</button>
+                    <button class="btn" id="btn_reconnect_settings" type="button">Reconnect</button>
                     <button class="btn" id="btn_cycle_gamepad_settings" style="font-size: 11px;">🎮 Cycle Device</button>
                 </div>
                 <button class="btn btn-poweroff" id="btn_poweroff_settings" type="button">
                     <i class="bi bi-power"></i> Shut down
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Generic confirm -->
+    <div id="genericConfirmOverlay" class="modal-overlay wifi-confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="genericConfirmTitle">
+        <div class="modal-content wifi-confirm-content">
+            <button class="modal-close" id="closeGenericConfirmBtn" type="button" aria-label="Cancel">&times;</button>
+            <div class="modal-header" id="genericConfirmTitle">Confirm</div>
+            <p id="genericConfirmSummary" class="wifi-confirm-summary"></p>
+            <div class="wifi-confirm-actions">
+                <button class="btn" id="btn_generic_cancel" type="button">Cancel</button>
+                <button class="btn btn-wifi-confirm" id="btn_generic_confirm" type="button">Confirm</button>
             </div>
         </div>
     </div>
