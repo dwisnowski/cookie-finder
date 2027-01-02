@@ -39,6 +39,11 @@ let ws = null;
 let wsEverConnected = false;
 let measuredStreamHz = null;
 const streamFrameTimes = [];
+let lastVideoFrameAt = 0;
+
+function videoStreamIsLive() {
+    return lastVideoFrameAt > 0 && performance.now() - lastVideoFrameAt < 5000;
+}
 
 function showToast(message, { variant = 'info', duration = 4200 } = {}) {
     const host = document.getElementById('toastHost');
@@ -108,10 +113,9 @@ function shouldIgnoreKeyboardShortcut(e) {
     return false;
 }
 
-function updateVideoStreamOverlay({ captureDisabled, connected, wsOpen } = {}) {
+function updateVideoStreamOverlay({ captureDisabled, connected, wsOpen, streamLive } = {}) {
     const overlay = document.getElementById('videoStateOverlay');
     const textEl = document.getElementById('videoStateText');
-    const reconnectBtn = document.getElementById('btn_video_reconnect');
     if (!overlay || !textEl) return;
 
     let message = '';
@@ -122,16 +126,13 @@ function updateVideoStreamOverlay({ captureDisabled, connected, wsOpen } = {}) {
     } else if (captureDisabled) {
         message = 'Camera capture is off. Enable it in Settings → Camera.';
         show = true;
-    } else if (connected === false) {
+    } else if (connected === false && !streamLive) {
         message = 'Camera disconnected.';
         show = true;
     }
 
     overlay.hidden = !show;
     textEl.textContent = message;
-    if (reconnectBtn) {
-        reconnectBtn.hidden = captureDisabled || !wsOpen;
-    }
 }
 
 function initPaletteSwatches() {
@@ -2307,6 +2308,7 @@ if (videoStreamEl) {
     videoStreamEl.addEventListener('load', () => {
         refreshRotationLayout();
         const now = performance.now();
+        lastVideoFrameAt = now;
         streamFrameTimes.push(now);
         if (streamFrameTimes.length > 12) streamFrameTimes.shift();
         if (streamFrameTimes.length >= 4) {
@@ -2316,21 +2318,18 @@ if (videoStreamEl) {
                 updateStatusBadges();
             }
         }
-        if (!cameraCaptureDisabled && currentCamera !== null) {
-            updateVideoStreamOverlay({ wsOpen: ws && ws.readyState === WebSocket.OPEN, captureDisabled: false, connected: true });
+        if (!cameraCaptureDisabled) {
+            updateVideoStreamOverlay({
+                wsOpen: ws && ws.readyState === WebSocket.OPEN,
+                captureDisabled: false,
+                connected: true,
+                streamLive: true,
+            });
         }
     });
     window.addEventListener('resize', refreshRotationLayout);
 }
 
-const btnVideoReconnect = document.getElementById('btn_video_reconnect');
-if (btnVideoReconnect) {
-    btnVideoReconnect.addEventListener('click', () => {
-        fetch('/reconnect', { method: 'POST' })
-            .then(() => showToast('Camera reconnect requested', { variant: 'success' }))
-            .catch((e) => showToast(e.message || 'Reconnect failed', { variant: 'error' }));
-    });
-}
 initVideoRotationFromServer();
 
 // Motor control
@@ -2660,6 +2659,7 @@ function updateCameraStatus(data) {
         wsOpen: ws && ws.readyState === WebSocket.OPEN,
         captureDisabled: cameraCaptureDisabled,
         connected: data.connected,
+        streamLive: !cameraCaptureDisabled && videoStreamIsLive(),
     });
 }
 
